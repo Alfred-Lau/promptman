@@ -3884,6 +3884,8 @@ function PromptView({
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState({ title: "", description: "", content: "", category: "other" });
+  /** 编辑草稿中的 {{变量}} 实时预览 */
+  const draftVars = extractVariables(draft.content);
 
   useEffect(() => {
     loadPrompt();
@@ -4084,12 +4086,22 @@ function PromptView({
              <h3>{pv.promptContent}</h3>
              <div className="content-block">
                 {editing ? (
-                  <textarea
-                    className="inline-content"
-                    value={draft.content}
-                    onChange={(e) => setDraft((p) => ({ ...p, content: e.target.value }))}
-                    rows={18}
-                  />
+                  <>
+                    <textarea
+                      className="inline-content"
+                      value={draft.content}
+                      onChange={(e) => setDraft((p) => ({ ...p, content: e.target.value }))}
+                      rows={18}
+                    />
+                    {draftVars.length > 0 && (
+                      <div className="inline-vars">
+                        <span className="inline-vars-label">Variables</span>
+                        {draftVars.map((name) => (
+                          <code key={name} className="inline-var-chip">{`{{${name}}}`}</code>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <pre className="content-text">{prompt.content}</pre>
                 )}
@@ -4160,6 +4172,33 @@ function PromptView({
             font-size: 0.85rem;
             line-height: 1.6;
             resize: vertical;
+        }
+
+        .inline-vars {
+          display: flex;
+          align-items: center;
+          gap: 0.45rem;
+          flex-wrap: wrap;
+          margin-top: 0.55rem;
+          padding: 0.5rem 0.7rem;
+          border: 1px solid var(--border-secondary, rgba(0,0,0,0.08));
+          border-radius: 10px;
+          background: var(--bg-secondary, rgba(0,0,0,0.02));
+        }
+        .inline-vars-label {
+          font-size: 0.68rem;
+          font-weight: 700;
+          letter-spacing: 0.04em;
+          text-transform: uppercase;
+          color: var(--text-tertiary, #888);
+        }
+        .inline-var-chip {
+          font-size: 0.78rem;
+          padding: 0.16rem 0.5rem;
+          border-radius: 999px;
+          background: rgba(99, 91, 255, 0.1);
+          color: #635bff;
+          font-weight: 600;
         }
 
         .prompt-badges {
