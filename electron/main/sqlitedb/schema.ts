@@ -38,7 +38,10 @@ CREATE TABLE IF NOT EXISTS prompts (
   guidance            TEXT NOT NULL DEFAULT '[]',
   pitfalls            TEXT NOT NULL DEFAULT '[]',
   -- 代表性模型输出案例（与模型对比测试联动），JSON PromptExampleOutput[]
-  example_outputs     TEXT NOT NULL DEFAULT '[]'
+  example_outputs     TEXT NOT NULL DEFAULT '[]',
+  -- 变量模板元数据（{{var}} 自动提取 + 手动 label/default），JSON PromptVariable[]
+  -- 变量值不落库（语义搜索/版本快照不含变量值），此处只存变量定义
+  variables           TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_prompts_prompt_id     ON prompts(prompt_id);
 CREATE INDEX IF NOT EXISTS idx_prompts_current       ON prompts(prompt_id, is_current_version);

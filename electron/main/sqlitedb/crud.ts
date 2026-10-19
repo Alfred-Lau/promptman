@@ -4,6 +4,7 @@
  */
 import { getDB, isVecAvailable } from "./db";
 import { embed, vecToBuffer, EMBED_DIMENSION } from "./embedder";
+import { extractVariables, parseVariablesMeta, mergeVariablesMeta } from "./promptVariables";
 import type {
   CreateSiteInput,
   UpdateSiteInput,
@@ -538,6 +539,7 @@ export async function getComponentsCount(): Promise<number> {
 function rowToPromptMetadata(row: Record<string, unknown>): PromptMetadata {
   const tagIds = parseJson<string[]>(row.tags, []);
   return {
+    id: row.id as string,
     title: row.title as string,
     content: row.content as string,
     description: row.description as string,
@@ -561,6 +563,7 @@ function rowToPromptMetadata(row: Record<string, unknown>): PromptMetadata {
     guidance: parseJson<string[]>(row.guidance, []),
     pitfalls: parseJson<string[]>(row.pitfalls, []),
     exampleOutputs: parseJson<PromptExampleOutput[]>(row.example_outputs, []),
+    variables: parseVariablesMeta(row.variables),
   };
 }
 
@@ -595,8 +598,8 @@ export async function createPrompt(input: CreatePromptInput): Promise<void> {
   const libraryId = input.libraryId ?? null;
   const tagIds = normalizeTagsForSave(input.tags);
   db.prepare(
-    `INSERT INTO prompts (id, prompt_id, title, content, description, category, tags, change_notes, version, is_current_version, created_at, updated_at, library_id, accent, use_when, guidance, pitfalls, example_outputs)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO prompts (id, prompt_id, title, content, description, category, tags, change_notes, version, is_current_version, created_at, updated_at, library_id, accent, use_when, guidance, pitfalls, example_outputs, variables)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     input.id,
     promptId,
@@ -614,7 +617,9 @@ export async function createPrompt(input: CreatePromptInput): Promise<void> {
     JSON.stringify(input.useWhen ?? []),
     JSON.stringify(input.guidance ?? []),
     JSON.stringify(input.pitfalls ?? []),
-    JSON.stringify(input.exampleOutputs ?? [])
+    JSON.stringify(input.exampleOutputs ?? []),
+    // 变量集是 content 的纯函数：保存时自动提取合并（input.variables 仅提供手动元数据）
+    JSON.stringify(mergeVariablesMeta(input.variables ?? [], extractVariables(input.content)))
   );
 
   const doc = makeDocument([
@@ -731,10 +736,15 @@ export async function updatePrompt(
     guidance: JSON.stringify(input.guidance !== undefined ? input.guidance : (existing.guidance ?? [])),
     pitfalls: JSON.stringify(input.pitfalls !== undefined ? input.pitfalls : (existing.pitfalls ?? [])),
     exampleOutputs: JSON.stringify(input.exampleOutputs !== undefined ? input.exampleOutputs : (existing.exampleOutputs ?? [])),
+    // 变量集跟随 content：content 未变时提取结果同序，merge 保留旧元数据（label/default）；
+    // content 变更后变量集自动跟随，同名校验保留手动元数据
+    variables: JSON.stringify(
+      mergeVariablesMeta(existing.variables ?? [], extractVariables(input.content ?? existing.content))
+    ),
   };
 
   db.prepare(
-    `UPDATE prompts SET title=?, content=?, description=?, category=?, tags=?, is_current_version=?, updated_at=?, library_id=?, is_starred=?, accent=?, is_public=?, use_when=?, guidance=?, pitfalls=?, example_outputs=? WHERE id=?`
+    `UPDATE prompts SET title=?, content=?, description=?, category=?, tags=?, is_current_version=?, updated_at=?, library_id=?, is_starred=?, accent=?, is_public=?, use_when=?, guidance=?, pitfalls=?, example_outputs=?, variables=? WHERE id=?`
   ).run(
     updated.title,
     updated.content,
@@ -751,6 +761,7 @@ export async function updatePrompt(
     updated.guidance,
     updated.pitfalls,
     updated.exampleOutputs,
+    updated.variables,
     id
   );
 

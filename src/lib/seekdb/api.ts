@@ -862,6 +862,13 @@ export const agentSkillAPI = {
 /**
  * 已知 AI Agent 的 Skill 安装信息（从主进程返回）
  */
+export interface AgentConfigFileInfo {
+  label: string
+  relativePath: string
+  absolutePath: string
+  exists: boolean
+}
+
 export interface InstallableAgentInfo {
   id: string
   name: string
@@ -871,6 +878,7 @@ export interface InstallableAgentInfo {
   skillsPath: string
   installed: boolean
   skillsDirExists: boolean
+  configFiles?: AgentConfigFileInfo[]
 }
 
 export interface RemoteDiscoveredSkill {

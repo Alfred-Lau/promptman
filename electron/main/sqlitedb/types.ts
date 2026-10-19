@@ -1,6 +1,7 @@
 /**
  * SeekDB 相关类型定义
  */
+import type { PromptVariable } from "./promptVariables";
 
 export interface SiteMetadata {
   name: string;
@@ -108,6 +109,8 @@ export interface PromptExampleOutput {
 }
 
 export interface PromptMetadata {
+  /** 版本行 id（incrementUses/delete 等按行操作的目标） */
+  id: string;
   title: string;
   content: string;
   description?: string;
@@ -132,6 +135,7 @@ export interface PromptMetadata {
   guidance?: string[]; // 使用指导：关键指令、变量说明、调优建议
   pitfalls?: string[]; // 常见陷阱：已知局限、易错点、失败模式
   exampleOutputs?: PromptExampleOutput[]; // 代表性模型输出案例（与模型对比测试联动）
+  variables?: PromptVariable[]; // 变量模板元数据（{{var}} 自动提取合并，值不落库）
 }
 
 export interface CreatePromptInput {
@@ -150,6 +154,7 @@ export interface CreatePromptInput {
   guidance?: string[];
   pitfalls?: string[];
   exampleOutputs?: PromptExampleOutput[];
+  variables?: PromptVariable[]; // 手动变量元数据；变量名集合由服务层从 content 自动提取
 }
 
 export interface UpdatePromptInput {
@@ -166,6 +171,7 @@ export interface UpdatePromptInput {
   guidance?: string[];
   pitfalls?: string[];
   exampleOutputs?: PromptExampleOutput[];
+  variables?: PromptVariable[]; // 手动变量元数据；变量名集合由服务层从 content 自动提取
 }
 
 export interface PromptVersion {

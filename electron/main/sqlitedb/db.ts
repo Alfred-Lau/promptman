@@ -171,6 +171,8 @@ export function initDB(): void {
     { table: 'prompts', name: 'example_outputs', sql: "TEXT NOT NULL DEFAULT '[]'" },
     // v6 migration: 标签维度（正交多维：'' 通用 / scene 场景 / style 风格 / model 适配模型）
     { table: 'tag_definitions', name: 'dimension', sql: "TEXT NOT NULL DEFAULT ''" },
+    // v7 migration: Prompt 变量模板元数据（{{var}} 自动提取，值不落库）
+    { table: 'prompts', name: 'variables', sql: "TEXT NOT NULL DEFAULT '[]'" },
   ]) {
     try {
       dbInstance.exec(`ALTER TABLE ${col.table} ADD COLUMN ${col.name} ${col.sql}`);

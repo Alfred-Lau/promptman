@@ -4,6 +4,7 @@ export interface Messages {
     prompts: string;
     skills: string;
     agents: string;
+    localAgents: string;
     teams: string;
     market: string;
   };
@@ -221,6 +222,9 @@ export interface Messages {
     copyAgentMd: string;
     copyTeamMd: string;
     promptContent: string;
+    detailContent: string;
+    detailVersions: string;
+    itemCount: (n: number) => string;
     systemInstructions: string;
     leadInstructions: string;
     taskTemplate: string;
@@ -717,6 +721,81 @@ export interface Messages {
     status_failed: string;
     openButton: string;
   };
+  homeOverview: {
+    title: string;
+    prompts: string;
+    skills: string;
+    agents: string;
+    version: string;
+    unknownVersion: string;
+    upToDate: string;
+    updateAvailable: string;
+    check: string;
+    checking: string;
+    download: string;
+    downloading: string;
+    install: string;
+    releases: string;
+    news: string;
+    refresh: string;
+    syncedAt: (time: string) => string;
+    neverSynced: string;
+    offline: string;
+    noReleases: string;
+    noNews: string;
+    openRelease: string;
+    statsUnavailable: string;
+    current: string;
+    useTotal: string;
+    useWeek: string;
+    topUsed: string;
+    noUsage: string;
+    usesUnit: (n: number) => string;
+  };
+  promptVariables: {
+    fillTitle: string;
+    fillDesc: (n: number) => string;
+    confirmCopy: string;
+    cancel: string;
+    required: string;
+    formLabel: string;
+    formHint: string;
+    formNone: string;
+  };
+  localAgents: {
+    title: string;
+    search: string;
+    installed: string;
+    notInstalled: string;
+    refresh: string;
+    openFolder: string;
+    copyPath: string;
+    copied: string;
+    overview: string;
+    skills: string;
+    config: string;
+    skillsDir: string;
+    present: string;
+    missing: string;
+    skillCount: (n: number) => string;
+    noSkills: string;
+    openSkill: string;
+    installedHint: string;
+    notInstalledHint: string;
+    configHint: string;
+    noConfig: string;
+    configMissing: string;
+    openFile: string;
+    expected: string;
+    installSkill: string;
+    installing: string;
+    installedTo: string;
+    installPick: string;
+    noLibrarySkills: string;
+    desktopOnly: string;
+    emptySelect: string;
+    pathLabel: string;
+  };
 }
 
 export const zh: Messages = {
@@ -726,6 +805,7 @@ export const zh: Messages = {
     prompts: "提示词",
     skills: "技能",
     agents: "智能体",
+    localAgents: "Agent",
     teams: "团队",
     market: "发现",
   },
@@ -979,6 +1059,9 @@ export const zh: Messages = {
     copyAgentMd: "复制 AGENT.md",
     copyTeamMd: "复制 TEAM.md",
     promptContent: "Prompt 内容",
+    detailContent: "内容",
+    detailVersions: "版本",
+    itemCount: (n: number) => `共 ${n} 个`,
     systemInstructions: "系统指令",
     leadInstructions: "主导指令",
     taskTemplate: "任务模板",
@@ -1516,5 +1599,80 @@ export const zh: Messages = {
     status_skipped: "已跳过",
     status_failed: "失败",
     openButton: "从仓库安装",
+  },
+  homeOverview: {
+    title: "概览",
+    prompts: "提示词",
+    skills: "技能",
+    agents: "已安装 Agent",
+    version: "当前版本",
+    unknownVersion: "桌面版会显示正在运行的版本",
+    upToDate: "已是最新版本",
+    updateAvailable: "有新版本",
+    check: "检查更新",
+    checking: "检查中…",
+    download: "下载更新",
+    downloading: "下载中…",
+    install: "重启并安装",
+    releases: "版本记录",
+    news: "热点",
+    refresh: "刷新",
+    syncedAt: (time: string) => `同步于 ${time}`,
+    neverSynced: "还没有同步",
+    offline: "离线，显示上次同步的内容",
+    noReleases: "暂时没有版本记录",
+    noNews: "暂时没有热点。联网后会从 PromptMan 站点同步。",
+    openRelease: "在 GitHub 打开",
+    statsUnavailable: "在桌面应用里显示本机数量",
+    current: "当前",
+    useTotal: "累计使用",
+    useWeek: "近 7 天",
+    topUsed: "最常用",
+    noUsage: "复制 Prompt 后自动计数",
+    usesUnit: (n: number) => `${n} 次`,
+  },
+  promptVariables: {
+    fillTitle: "填充变量",
+    fillDesc: (n: number) => `该 Prompt 包含 ${n} 个变量，填写后复制`,
+    confirmCopy: "复制",
+    cancel: "取消",
+    required: "必填",
+    formLabel: "变量",
+    formHint: "编辑器支持 {{变量名}} 语法，复制时会提示填写",
+    formNone: "未检测到变量",
+  },
+  localAgents: {
+    title: "Agent",
+    search: "搜索本机 Agent",
+    installed: "已安装",
+    notInstalled: "未安装",
+    refresh: "刷新",
+    openFolder: "打开目录",
+    copyPath: "复制路径",
+    copied: "已复制",
+    overview: "概览",
+    skills: "Skills",
+    config: "配置文件",
+    skillsDir: "Skills 目录",
+    present: "存在",
+    missing: "不存在",
+    skillCount: (n: number) => `${n} 个已索引技能`,
+    noSkills: "这个目录下还没有索引到技能",
+    openSkill: "在技能库打开",
+    installedHint: "主目录存在即视为已安装。Skills 目录和已索引技能用来确认它是否真的在用。",
+    notInstalledHint: "这台电脑上还没有这个目录。",
+    configHint: "只检查这些文件在不在，不会修改内容。",
+    noConfig: "还没有为这个 Agent 登记已知配置文件。",
+    configMissing: "文件不存在",
+    openFile: "打开",
+    expected: "预期路径",
+    installSkill: "安装库中的技能",
+    installing: "安装中…",
+    installedTo: "已写入",
+    installPick: "选择一个技能",
+    noLibrarySkills: "技能库是空的",
+    desktopOnly: "在桌面应用中查看本机 Agent",
+    emptySelect: "选择左侧的 Agent",
+    pathLabel: "主目录",
   },
 };

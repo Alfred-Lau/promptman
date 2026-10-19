@@ -124,7 +124,21 @@ export interface PromptExampleOutput {
   note?: string; // 备注（如人工评级、适用说明）
 }
 
+/** Prompt 变量模板元数据（与 src/lib/promptVariables.ts / 主进程 promptVariables.ts 同构） */
+export interface PromptVariable {
+  /** 变量名（提取自 {{name}}），prompt 内唯一 */
+  name: string;
+  /** 展示名（可选，手动设置的友好名称） */
+  label?: string;
+  /** 默认值（可选，填充面板预填） */
+  defaultValue?: string;
+  /** 是否必填（默认 true） */
+  required?: boolean;
+}
+
 export interface PromptMetadata {
+  /** 版本行 id（incrementUses/delete 等按行操作的目标） */
+  id: string;
   title: string;
   content: string;
   description?: string;
@@ -154,6 +168,8 @@ export interface PromptMetadata {
   pitfalls?: string[];
   /** 代表性模型输出案例（与模型对比测试联动） */
   exampleOutputs?: PromptExampleOutput[];
+  /** 变量模板元数据（{{var}} 自动提取合并，服务层维护；值不落库） */
+  variables?: PromptVariable[];
 }
 
 export interface CreatePromptInput {
@@ -173,6 +189,8 @@ export interface CreatePromptInput {
   guidance?: string[];
   pitfalls?: string[];
   exampleOutputs?: PromptExampleOutput[];
+  /** 手动变量元数据（label/default）；变量名集合由服务层从 content 自动提取 */
+  variables?: PromptVariable[];
 }
 
 export interface UpdatePromptInput {
@@ -190,6 +208,8 @@ export interface UpdatePromptInput {
   guidance?: string[];
   pitfalls?: string[];
   exampleOutputs?: PromptExampleOutput[];
+  /** 手动变量元数据（label/default）；变量名集合由服务层从 content 自动提取 */
+  variables?: PromptVariable[];
 }
 
 export interface PromptVersion {

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Save, X, Sparkles, RotateCcw, Check, AlertCircle } from 'lucide-react'
+import { Save, X, Sparkles, RotateCcw, Check, AlertCircle, Variable } from 'lucide-react'
 import { promptAPI, aiAPI, tagAPI } from '@/lib/seekdb/api'
 import type { CloudLibraryFolder } from '@/lib/seekdb/api'
 import type { PromptMetadata, CreatePromptInput, LibraryItem, TagDefinition } from '@/lib/seekdb/types'
@@ -12,6 +12,7 @@ import { showDesktopNotification } from '@/lib/desktopNotify'
 import { isMissingApiKeyError } from '@/lib/aiErrors'
 import { BUILTIN_CATEGORIES, normalizeCategory } from '@/lib/promptPolicy'
 import { defaultAccentForCategory } from '@/lib/intent-prompt-heuristics'
+import { extractVariables } from '@/lib/promptVariables'
 
 /** 多行文本 → string[]（每行一条，去空行）；空文本返回 [] 表示清空 */
 const splitGuidanceLines = (text: string): string[] =>
@@ -48,6 +49,7 @@ export default function PromptForm({
 }: PromptFormProps) {
   const { t } = useLocale()
   const pf = t.promptForm
+  const pv = t.promptVariables
   const lib = t.library
   const st = t.settings
   const g = t.generate
@@ -67,6 +69,8 @@ export default function PromptForm({
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const [allTags, setAllTags] = useState<TagDefinition[]>([])
   const [existingPrompt, setExistingPrompt] = useState<PromptMetadata | null>(null)
+  /** content 中的 {{var}} 实时提取（编辑即刷新） */
+  const contentVars = extractVariables(formData.content)
 
   // AI 润色状态
   const [polishState, setPolishState] = useState<PolishState>('idle')
@@ -588,6 +592,18 @@ export default function PromptForm({
               className={polishState === 'loading' ? 'polishing' : polishState === 'done' ? 'polished' : ''}
             />
           </div>
+
+          {contentVars.length > 0 && (
+            <div className="var-preview">
+              <span className="var-preview-label">
+                <Variable size={12} />
+                {pv.formLabel}
+              </span>
+              {contentVars.map((name) => (
+                <code key={name} className="var-chip">{`{{${name}}}`}</code>
+              ))}
+            </div>
+          )}
         </div>
 
         {promptVersionId && (
@@ -884,6 +900,30 @@ export default function PromptForm({
           font-size: 0.8rem;
           margin-bottom: 0.5rem;
           animation: fadeIn 0.2s ease;
+        }
+
+        .var-preview {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 0.4rem;
+          margin-top: 0.5rem;
+          font-size: 0.75rem;
+        }
+        .var-preview-label {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.25rem;
+          color: var(--text-secondary, #999);
+          font-weight: 500;
+        }
+        .var-chip {
+          padding: 0.15rem 0.55rem;
+          border-radius: 999px;
+          background: rgba(245, 158, 11, 0.12);
+          color: var(--accent-color, #f59e0b);
+          font-size: 0.7rem;
+          font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         }
 
         .form-actions {

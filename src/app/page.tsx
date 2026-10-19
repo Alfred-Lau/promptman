@@ -1,22 +1,28 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { FileText, Plus, ArrowLeft, History, Sparkles, GitBranch, Settings as SettingsIcon, PlusCircle, Store, Zap, Copy, Check, Home as HomeIcon, ChevronLeft, ChevronRight, Code2, Package, FolderOpen, X, Search, DownloadCloud, Save } from "lucide-react";
+import { FileText, Plus, ArrowLeft, History, Sparkles, GitBranch, Settings as SettingsIcon, PlusCircle, Store, Zap, Copy, Check, Home as HomeIcon, ChevronLeft, ChevronRight, Code2, Package, FolderOpen, X, Search, DownloadCloud, Save, Bot, Wand2, RefreshCw } from "lucide-react";
 import PromptList from "@/components/PromptList";
 import PromptForm from "@/components/PromptForm";
 import PromptVersionList from "@/components/PromptVersionList";
 import AgentSkillList from "@/components/AgentSkillList";
 import AgentSkillForm from "@/components/AgentSkillForm";
 import SkillPackagePanel from "@/components/SkillPackagePanel";
+import AgentIcon, { agentIconColorClass, isKnownAgentIcon } from "@/components/AgentIcon";
 import RemoteSkillInstallPanel from "@/components/RemoteSkillInstallPanel";
 import { buildNpxSkillsAddCommand, formatSkillSourceLabel } from "@/lib/skillInstall";
 import Market from "@/components/Market";
 import UserAvatar from "@/components/UserAvatar";
 import Settings, { type SettingsNavSection } from "@/components/Settings";
 import SearchHome from "@/components/SearchHome";
+import HomeOverview from "@/components/HomeOverview";
+import { AgentCards, AgentDetail, useLocalAgents } from "@/components/LocalAgents";
 import AdaptersPlayground from "@/components/AdaptersPlayground";
 import LibrarySidebar from "@/components/LibrarySidebar";
 import DiscoverSidebar, { type DiscoverSection } from "@/components/DiscoverSidebar";
+import SkillVersionPane from "@/components/SkillVersionPane";
+import VariableFillModal from "@/components/VariableFillModal";
+import { extractVariables, fillTemplate } from "@/lib/promptVariables";
 import { AuthLoginPage } from "@/modules/auth";
 import type { AuthProvider, EmailLoginPayload, EmailRegisterPayload, AuthUser } from "@/modules/auth";
 import type { PromptMetadata, AgentSkillMetadata, LibraryItem, TagDefinition } from "@/lib/seekdb/types";
@@ -50,11 +56,12 @@ type ViewMode =
   | "skill-edit"
   | "skill-versions"
   | "skill-view"
+  | "agents"
   | "discover"
   | "adapters"
   | "login"
   | "settings";
-type ActiveTab = "home" | "prompts" | "skills" | "discover" | "adapters";
+type ActiveTab = "home" | "prompts" | "skills" | "agents" | "discover" | "adapters";
 
 export default function Home() {
   const { t, locale } = useLocale();
@@ -84,10 +91,14 @@ export default function Home() {
   const [settingsInitialSection, setSettingsInitialSection] =
     useState<SettingsNavSection>("data");
 
-  // 侧边栏折叠状态
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   // 记录列表面板宽度（拖拽调整）和折叠状态
-  const [listPanelWidth, setListPanelWidth] = useState(320);
+  const [listPanelWidth, setListPanelWidth] = useState(280);
+  const [promptGroupId, setPromptGroupId] = useState<string | null>(null);
+  const [skillGroupId, setSkillGroupId] = useState<string | null>(null);
+  const [promptCount, setPromptCount] = useState(0);
+  const [skillCount, setSkillCount] = useState(0);
+  const handlePromptCount = useCallback((count: number) => setPromptCount(count), []);
+  const handleSkillCount = useCallback((count: number) => setSkillCount(count), []);
   const [listPanelCollapsed, setListPanelCollapsed] = useState(false);
   // email-layout 级别的通栏搜索（仅 Prompts / Skills 双栏视图使用）
   const [promptsSearch, setPromptsSearch] = useState("");
@@ -98,16 +109,9 @@ export default function Home() {
 
   // Cmd/Ctrl+F 或 "/" 聚焦通栏搜索框（Prompts / Skills 双栏视图）
   useEffect(() => {
-    const isPromptsLayout =
-      activeTab === "prompts" &&
-      (viewMode === "prompts" ||
-        viewMode === "prompt-create" ||
-        viewMode === "prompt-edit");
-    const isSkillsLayout =
-      activeTab === "skills" &&
-      (viewMode === "skills" ||
-        viewMode === "skill-create" ||
-        viewMode === "skill-edit");
+    if (viewMode === "settings") return;
+    const isPromptsLayout = activeTab === "prompts" && viewMode.startsWith("prompt");
+    const isSkillsLayout = activeTab === "skills" && viewMode.startsWith("skill");
     if (!isPromptsLayout && !isSkillsLayout) return;
 
     const onKey = (e: KeyboardEvent) => {
@@ -517,10 +521,24 @@ export default function Home() {
   }, []);
 
   const getDefaultViewByTab = (tab: ActiveTab): ViewMode => {
-    if (tab === "home") return "home";
-    if (tab === "prompts") return "prompts";
-    if (tab === "skills") return "skills";
-    return "discover";
+    switch (tab) {
+      case "home":
+        return "home";
+      case "prompts":
+        return "prompts";
+      case "skills":
+        return "skills";
+      case "agents":
+        return "agents";
+      case "discover":
+        return "discover";
+      case "adapters":
+        return "adapters";
+      default: {
+        const exhaustive: never = tab;
+        return exhaustive;
+      }
+    }
   };
 
   // 打开登录页（页面方式）
@@ -588,11 +606,11 @@ export default function Home() {
       if (type === "prompt") {
         setActiveTab("prompts");
         setSelectedPromptId(id);
-        setViewMode("prompt-view");
+        setViewMode("prompts");
       } else if (type === "skill") {
         setActiveTab("skills");
         setSelectedSkillId(id);
-        setViewMode("skill-view");
+        setViewMode("skills");
       }
     };
 
@@ -675,6 +693,7 @@ export default function Home() {
 
   const handleViewPromptVersions = (promptId: string) => {
     setActiveTab("prompts");
+    setPromptGroupId(promptId);
     setSelectedVersionPromptId(promptId);
     setViewMode("prompt-versions");
   };
@@ -762,6 +781,7 @@ export default function Home() {
 
   const handleViewSkillVersions = (skillId: string) => {
     setActiveTab("skills");
+    setSkillGroupId(skillId);
     setSelectedVersionSkillId(skillId);
     setViewMode("skill-versions");
   };
@@ -805,18 +825,31 @@ export default function Home() {
 
   const handleTabChange = (tab: ActiveTab) => {
     setActiveTab(tab);
-    if (tab === "home") {
-      setViewMode("home");
-    } else if (tab === "prompts") {
-      setViewMode("prompts");
-      setSelectedPromptId(null);
-    } else if (tab === "skills") {
-      setViewMode("skills");
-      setSelectedSkillId(null);
-    } else if (tab === "discover") {
-      setViewMode("discover");
-    } else if (tab === "adapters") {
-      setViewMode("adapters");
+    switch (tab) {
+      case "home":
+        setViewMode("home");
+        break;
+      case "prompts":
+        setViewMode("prompts");
+        setSelectedPromptId(null);
+        break;
+      case "skills":
+        setViewMode("skills");
+        setSelectedSkillId(null);
+        break;
+      case "agents":
+        setViewMode("agents");
+        break;
+      case "discover":
+        setViewMode("discover");
+        break;
+      case "adapters":
+        setViewMode("adapters");
+        break;
+      default: {
+        const exhaustive: never = tab;
+        return exhaustive;
+      }
     }
   };
 
@@ -831,6 +864,24 @@ export default function Home() {
     console.log(`Successfully imported ${type}: ${name}`);
     // 通过更新 key 强制刷新列表
     setListRefreshKey(prev => prev + 1);
+  };
+
+  const localAgents = useLocalAgents(activeTab === "agents");
+  const [generateOpen, setGenerateOpen] = useState(false);
+  const [generateType, setGenerateType] = useState<"auto" | "prompt" | "skill">("prompt");
+
+  useEffect(() => {
+    if (!generateOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setGenerateOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [generateOpen]);
+
+  const openGenerate = (type: "prompt" | "skill") => {
+    setGenerateType(type);
+    setGenerateOpen(true);
   };
 
   if (viewMode === "login") {
@@ -850,146 +901,104 @@ export default function Home() {
     );
   }
 
+  const settingsOpen = viewMode === "settings";
+  const promptWorkspace =
+    !settingsOpen && activeTab === "prompts" && viewMode.startsWith("prompt");
+  const skillWorkspace =
+    !settingsOpen && activeTab === "skills" && viewMode.startsWith("skill");
+  const discoverWorkspace =
+    !settingsOpen && activeTab === "discover" && viewMode === "discover";
+  const agentWorkspace =
+    !settingsOpen && activeTab === "agents" && viewMode === "agents";
+
+  const handleLibrarySelect = (id: string | null) => {
+    setSelectedLibraryId(id);
+    setSelectedPromptId(null);
+    setSelectedSkillId(null);
+    loadLibraries();
+    if (activeTab !== "prompts" && activeTab !== "skills") {
+      handleTabChange("prompts");
+    }
+  };
+
+  const handleTagToggle = (tagId: string) => {
+    setSelectedTagIds((prev) =>
+      prev.includes(tagId) ? prev.filter((x) => x !== tagId) : [...prev, tagId],
+    );
+    setSelectedPromptId(null);
+    setSelectedSkillId(null);
+  };
+
   return (
     <div className="app-container">
-      {/* Left Sidebar */}
-      <aside className={`sidebar${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
-        <div className="sidebar-header">
-          <nav className="tab-nav">
-            <button
-                className={`tab-nav-item home-tab ${activeTab === "home" ? "active" : ""}${sidebarCollapsed ? " icon-only" : ""}`}
-                onClick={() => handleTabChange("home")}
-                title={sidebarCollapsed ? t.tabs.home : undefined}
-            >
-                <HomeIcon size={14} />
-                {!sidebarCollapsed && <span>{t.tabs.home}</span>}
-            </button>
-            <button
-                className={`tab-nav-item ${activeTab === "prompts" ? "active" : ""}${sidebarCollapsed ? " icon-only" : ""}`}
-                onClick={() => handleTabChange("prompts")}
-                title={sidebarCollapsed ? t.tabs.prompts : undefined}
-            >
-                <FileText size={14} />
-                {!sidebarCollapsed && <span>{t.tabs.prompts}</span>}
-            </button>
-            <button
-                className={`tab-nav-item ${activeTab === "skills" ? "active" : ""}${sidebarCollapsed ? " icon-only" : ""}`}
-                onClick={() => handleTabChange("skills")}
-                title={sidebarCollapsed ? t.tabs.skills : undefined}
-            >
-                <Sparkles size={14} />
-                {!sidebarCollapsed && <span>{t.tabs.skills}</span>}
-            </button>
-            <button
-                className={`tab-nav-item market-tab ${activeTab === "discover" && discoverSection === "overview" ? "active" : ""}${sidebarCollapsed ? " icon-only" : ""}`}
-                onClick={() => openDiscover("overview")}
-                title={sidebarCollapsed ? t.tabs.market : undefined}
-            >
-                <Store size={14} />
-                {!sidebarCollapsed && <span>{t.tabs.market}</span>}
-            </button>
-            {!sidebarCollapsed && (
-              <>
-                <button
-                  className={`tab-nav-item tab-nav-sub ${activeTab === "discover" && discoverSection === "prompts" ? "active" : ""}`}
-                  onClick={() => openDiscover("prompts")}
-                >
-                  <FileText size={13} />
-                  <span>{t.sidebar.discoverPrompts}</span>
-                </button>
-                <button
-                  className={`tab-nav-item tab-nav-sub ${activeTab === "discover" && discoverSection === "skills" ? "active" : ""}`}
-                  onClick={() => openDiscover("skills")}
-                >
-                  <Sparkles size={13} />
-                  <span>{t.sidebar.discoverSkills}</span>
-                </button>
-              </>
-            )}
-            {!LOCAL_FIRST && (
-              <button
-                  className={`tab-nav-item ${activeTab === "adapters" ? "active" : ""}${sidebarCollapsed ? " icon-only" : ""}`}
-                  onClick={() => handleTabChange("adapters")}
-                  title={sidebarCollapsed ? "Adapters" : undefined}
-              >
-                  <Code2 size={14} />
-                  {!sidebarCollapsed && <span>Adapters</span>}
-              </button>
-            )}
-          </nav>
-        </div>
-
-        {!sidebarCollapsed && (
-          <div className="sidebar-content">
-            {activeTab === "home" || activeTab === "discover" ? (
-              <DiscoverSidebar
-                section={discoverSection}
-                focusId={discoverFocusId}
-                onSelectSection={(section) => openDiscover(section)}
-                onSelectItem={(type, id) =>
-                  openDiscover(type === "prompt" ? "prompts" : "skills", id)
-                }
-              />
-            ) : (
-              <LibrarySidebar
-                selectedLibraryId={selectedLibraryId}
-                onSelectLibrary={(id) => {
-                  setSelectedLibraryId(id);
-                  setSelectedPromptId(null);
-                  setSelectedSkillId(null);
-                  loadLibraries();
-                  // 切换库时跳转到对应内容 tab
-                  if (activeTab !== "prompts" && activeTab !== "skills") {
-                    handleTabChange("prompts");
-                  }
-                }}
-                tags={tagList}
-                selectedTagIds={selectedTagIds}
-                onToggleTag={
-                  activeTab === "prompts" || activeTab === "skills"
-                    ? (tagId) => {
-                        setSelectedTagIds((prev) =>
-                          prev.includes(tagId) ? prev.filter((x) => x !== tagId) : [...prev, tagId],
-                        );
-                        setSelectedPromptId(null);
-                        setSelectedSkillId(null);
-                      }
-                    : undefined
-                }
-                onClearTagFilter={() => setSelectedTagIds([])}
-                onTagsChanged={loadTags}
-                currentUser={currentUser}
-                promptHubCloudLinked={promptHubCloudLinked}
-              />
-            )}
-          </div>
-        )}
-        
-        {!sidebarCollapsed && viewMode !== "settings" && activeTab === "discover" && (
-        <div className="sidebar-footer">
-                <div className="market-footer-hint">
-                    <Zap size={14} />
-                    <span>{t.sidebar.marketFooter}</span>
-                </div>
-        </div>
-        )}
-
-        <div className={`sidebar-bottom-brand${sidebarCollapsed ? " collapsed" : ""}`}>
-          <a
-            className="sidebar-brand"
-            href={PROMPTMAN_WEB_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={t.sidebar.brandLinkAria}
-            aria-label={t.sidebar.brandLinkAria}
+      <nav className="icon-rail" aria-label="PromptMan">
+        <a
+          className="rail-logo"
+          href={PROMPTMAN_WEB_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={t.sidebar.brandLinkAria}
+          aria-label={t.sidebar.brandLinkAria}
+        >
+          <img src="/icon.png" alt="" />
+        </a>
+        <div className="rail-nav">
+          <button
+            type="button"
+            className={`rail-item${activeTab === "home" && !settingsOpen ? " active" : ""}`}
+            onClick={() => handleTabChange("home")}
           >
-            <img src="/icon.png" alt="" className="sidebar-logo-img" />
-            {!sidebarCollapsed && <span className="sidebar-brand-name">PromptMan</span>}
-          </a>
+            <span className="rail-glyph"><HomeIcon size={18} /></span>
+            <span>{t.tabs.home}</span>
+          </button>
+          <button
+            type="button"
+            className={`rail-item${activeTab === "prompts" && !settingsOpen ? " active" : ""}`}
+            onClick={() => handleTabChange("prompts")}
+          >
+            <span className="rail-glyph"><FileText size={18} /></span>
+            <span>{t.tabs.prompts}</span>
+          </button>
+          <button
+            type="button"
+            className={`rail-item${activeTab === "agents" && !settingsOpen ? " active" : ""}`}
+            onClick={() => handleTabChange("agents")}
+          >
+            <span className="rail-glyph"><Bot size={18} /></span>
+            <span>{t.tabs.localAgents}</span>
+          </button>
+          <button
+            type="button"
+            className={`rail-item${activeTab === "skills" && !settingsOpen ? " active" : ""}`}
+            onClick={() => handleTabChange("skills")}
+          >
+            <span className="rail-glyph"><Sparkles size={18} /></span>
+            <span>{t.tabs.skills}</span>
+          </button>
+          <button
+            type="button"
+            className={`rail-item${activeTab === "discover" && !settingsOpen ? " active" : ""}`}
+            onClick={() => openDiscover("overview")}
+          >
+            <span className="rail-glyph"><Store size={18} /></span>
+            <span>{t.tabs.market}</span>
+          </button>
+          {!LOCAL_FIRST && (
+            <button
+              type="button"
+              className={`rail-item${activeTab === "adapters" && !settingsOpen ? " active" : ""}`}
+              onClick={() => handleTabChange("adapters")}
+            >
+              <span className="rail-glyph"><Code2 size={18} /></span>
+              <span>Adapters</span>
+            </button>
+          )}
+        </div>
+        <div className="rail-footer">
           <UserAvatar
             user={currentUser}
             loading={userLoading}
-            compact={sidebarCollapsed}
+            compact
             openMenuAbove
             onLogin={handleOpenLoginPage}
             onLogout={handleLogout}
@@ -1008,435 +1017,511 @@ export default function Home() {
             onHubSync={() => triggerHubSync(false)}
           />
         </div>
-      </aside>
+      </nav>
 
-      {/* Sidebar collapse floating tab */}
-      <button
-        className="sidebar-toggle-floating"
-        style={{ left: sidebarCollapsed ? 52 : 220 }}
-        onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-        title={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
-      >
-        {sidebarCollapsed ? <ChevronRight size={12} /> : <ChevronLeft size={12} />}
-      </button>
+      {(promptWorkspace || skillWorkspace || discoverWorkspace || agentWorkspace) && (
+        <aside
+          className={`section-column${listPanelCollapsed ? " list-panel-collapsed" : ""}`}
+          style={!listPanelCollapsed ? { width: listPanelWidth, minWidth: listPanelWidth, maxWidth: listPanelWidth } : undefined}
+        >
+          {promptWorkspace && (
+            <>
+              <div className="section-head">
+                <div className="section-title">
+                  <h2>{t.tabs.prompts}</h2>
+                  <span className="section-count">{t.pageViews.itemCount(promptCount)}</span>
+                </div>
+                <div className="section-actions">
+                  <button
+                    type="button"
+                    className="section-action ghost"
+                    title={t.generate.btnGenerate}
+                    aria-label={t.generate.btnGenerate}
+                    onClick={() => openGenerate("prompt")}
+                  >
+                    <Wand2 size={14} />
+                  </button>
+                  <button type="button" className="section-action" onClick={handleCreatePrompt}>
+                    <Plus size={14} />
+                    <span>{t.newPrompt}</span>
+                  </button>
+                </div>
+              </div>
+              <div className="section-search">
+                <div className="email-topbar-search">
+                  <Search size={16} className="email-topbar-search-icon" aria-hidden />
+                  <input
+                    ref={promptsSearchInputRef}
+                    type="text"
+                    className="email-topbar-input"
+                    placeholder={t.promptList.searchPlaceholder}
+                    value={promptsSearch}
+                    onChange={(e) => setPromptsSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setPromptsSearch("");
+                        (e.target as HTMLInputElement).blur();
+                      } else if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        const el = document.querySelector(".section-column .sidebar-list") as HTMLElement | null;
+                        el?.focus();
+                      }
+                    }}
+                  />
+                  {promptsSearch ? (
+                    <button
+                      type="button"
+                      className="email-topbar-clear"
+                      aria-label="clear"
+                      onClick={() => {
+                        setPromptsSearch("");
+                        promptsSearchInputRef.current?.focus();
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  ) : (
+                    <span className="email-topbar-kbd"><kbd className="skbd">⌘F</kbd></span>
+                  )}
+                </div>
+              </div>
+              <div className="section-filters">
+                <LibrarySidebar
+                  variant="filter"
+                  selectedLibraryId={selectedLibraryId}
+                  onSelectLibrary={handleLibrarySelect}
+                  tags={tagList}
+                  selectedTagIds={selectedTagIds}
+                  onToggleTag={handleTagToggle}
+                  onClearTagFilter={() => setSelectedTagIds([])}
+                  onTagsChanged={loadTags}
+                  currentUser={currentUser}
+                  promptHubCloudLinked={promptHubCloudLinked}
+                />
+              </div>
+              <div className="section-list">
+                {!listPanelCollapsed && (
+                  <PromptList
+                    key={`prompts-email-${listRefreshKey}`}
+                    variant="sidebar"
+                    listTitle={t.tabs.prompts}
+                    selectedId={selectedPromptId}
+                    onSelectPrompt={handleSelectPrompt}
+                    onEditPrompt={handleEditPrompt}
+                    onViewVersions={handleViewPromptVersions}
+                    onDeletePrompt={handlePromptDeletedFromList}
+                    libraryId={selectedLibraryId}
+                    tagIds={selectedTagIds}
+                    libraries={libraries}
+                    onLibraryChanged={loadLibraries}
+                    autoSelectFirst={viewMode === "prompts"}
+                    currentUser={currentUser}
+                    hideHeader
+                    searchValue={promptsSearch}
+                    onSearchValueChange={setPromptsSearch}
+                    onCountChange={handlePromptCount}
+                  />
+                )}
+              </div>
+            </>
+          )}
+          {skillWorkspace && (
+            <>
+              <div className="section-head">
+                <div className="section-title">
+                  <h2>{t.tabs.skills}</h2>
+                  <span className="section-count">{t.pageViews.itemCount(skillCount)}</span>
+                </div>
+                <div className="section-actions">
+                  <button
+                    type="button"
+                    className="section-action ghost"
+                    onClick={() => setRemoteInstallOpen(true)}
+                    title={t.skillRemote.openButton}
+                  >
+                    <DownloadCloud size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="section-action ghost"
+                    title={t.generate.btnGenerate}
+                    aria-label={t.generate.btnGenerate}
+                    onClick={() => openGenerate("skill")}
+                  >
+                    <Wand2 size={14} />
+                  </button>
+                  <button type="button" className="section-action" onClick={handleCreateSkill}>
+                    <Plus size={14} />
+                    <span>{t.newSkill}</span>
+                  </button>
+                </div>
+              </div>
+              <div className="section-search">
+                <div className="email-topbar-search">
+                  <Search size={16} className="email-topbar-search-icon" aria-hidden />
+                  <input
+                    ref={skillsSearchInputRef}
+                    type="text"
+                    className="email-topbar-input"
+                    placeholder={t.market.searchPlaceholder(t.tabs.skills)}
+                    value={skillsSearch}
+                    onChange={(e) => setSkillsSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setSkillsSearch("");
+                        (e.target as HTMLInputElement).blur();
+                      } else if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        const el = document.querySelector(".section-column .sidebar-list") as HTMLElement | null;
+                        el?.focus();
+                      }
+                    }}
+                  />
+                  {skillsSearch ? (
+                    <button
+                      type="button"
+                      className="email-topbar-clear"
+                      aria-label="clear"
+                      onClick={() => {
+                        setSkillsSearch("");
+                        skillsSearchInputRef.current?.focus();
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  ) : (
+                    <span className="email-topbar-kbd"><kbd className="skbd">⌘F</kbd></span>
+                  )}
+                </div>
+              </div>
+              <div className="section-filters">
+                <LibrarySidebar
+                  variant="filter"
+                  selectedLibraryId={selectedLibraryId}
+                  onSelectLibrary={handleLibrarySelect}
+                  tags={tagList}
+                  selectedTagIds={selectedTagIds}
+                  onToggleTag={handleTagToggle}
+                  onClearTagFilter={() => setSelectedTagIds([])}
+                  onTagsChanged={loadTags}
+                  currentUser={currentUser}
+                  promptHubCloudLinked={promptHubCloudLinked}
+                />
+              </div>
+              <div className="section-list">
+                {!listPanelCollapsed && (
+                  <AgentSkillList
+                    key={`skills-email-${listRefreshKey}`}
+                    variant="sidebar"
+                    listTitle={t.tabs.skills}
+                    selectedId={selectedSkillId}
+                    onSelectSkill={handleSelectSkill}
+                    onEditSkill={handleEditSkill}
+                    onViewVersions={handleViewSkillVersions}
+                    onDeleteSkill={handleSkillDeletedFromList}
+                    libraryId={selectedLibraryId}
+                    tagIds={selectedTagIds}
+                    libraries={libraries}
+                    onLibraryChanged={loadLibraries}
+                    autoSelectFirst={viewMode === "skills"}
+                    hideHeader
+                    searchValue={skillsSearch}
+                    onSearchValueChange={setSkillsSearch}
+                    onCountChange={handleSkillCount}
+                  />
+                )}
+              </div>
+            </>
+          )}
+          {agentWorkspace && (
+            <>
+              <div className="section-head">
+                <div className="section-title">
+                  <h2>{t.localAgents.title}</h2>
+                </div>
+                <button type="button" className="section-action ghost" title={t.localAgents.refresh} onClick={() => void localAgents.refresh()}>
+                  <RefreshCw size={14} />
+                </button>
+              </div>
+              <div className="section-search">
+                <div className="email-topbar-search">
+                  <Search size={16} className="email-topbar-search-icon" aria-hidden />
+                  <input
+                    type="text"
+                    className="email-topbar-input"
+                    placeholder={t.localAgents.search}
+                    value={localAgents.query}
+                    onChange={(event) => localAgents.setQuery(event.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="section-list">
+                <AgentCards
+                  agents={localAgents.agents}
+                  selectedId={localAgents.selectedId}
+                  onSelect={localAgents.setSelectedId}
+                  loading={localAgents.loading}
+                  desktopOnly={localAgents.desktopOnly}
+                />
+              </div>
+            </>
+          )}
+          {discoverWorkspace && (
+            <>
+              <div className="section-head">
+                <div className="section-title">
+                  <h2>{t.tabs.market}</h2>
+                </div>
+              </div>
+              <div className="section-list discover-scroll">
+                <DiscoverSidebar
+                  section={discoverSection}
+                  focusId={discoverFocusId}
+                  onSelectSection={(section) => openDiscover(section)}
+                  onSelectItem={(type, id) =>
+                    openDiscover(type === "prompt" ? "prompts" : "skills", id)
+                  }
+                />
+              </div>
+            </>
+          )}
+          <div className="list-resize-handle" onMouseDown={handleListPanelDragStart}>
+            <button
+              type="button"
+              className="list-panel-toggle"
+              onClick={toggleListPanel}
+              title={listPanelCollapsed ? "展开列表" : "收起列表"}
+            >
+              {listPanelCollapsed ? <ChevronRight size={11} /> : <ChevronLeft size={11} />}
+            </button>
+          </div>
+        </aside>
+      )}
+
 
       {/* Right Main Content */}
       <main className="main-content">
         <div
-          className={`content-wrapper${
-            (activeTab === "prompts" &&
-              (viewMode === "prompts" ||
-                viewMode === "prompt-create" ||
-                viewMode === "prompt-edit")) ||
-            (activeTab === "skills" &&
-              (viewMode === "skills" ||
-                viewMode === "skill-create" ||
-                viewMode === "skill-edit"))
-              ? " email-browse"
-              : ""
-          }`}
+          className={`content-wrapper${viewMode === "settings" ? " content-padded" : ""}`}
         >
           {/* Home / Search View */}
           {activeTab === "home" && viewMode === "home" && (
             <div className="home-view">
-              <SearchHome
-                onOpenAiSettings={() => handleOpenSettings("ai")}
-                onNavigate={(type, id) => {
-                  if (type === "prompt") {
-                    setActiveTab("prompts");
-                    setSelectedPromptId(id);
-                    setViewMode("prompt-view");
-                  } else if (type === "skill") {
-                    setActiveTab("skills");
-                    setSelectedSkillId(id);
-                    setViewMode("skill-view");
-                  }
+              <HomeOverview />
+            </div>
+          )}
+
+          {agentWorkspace && (
+            <div className="detail-shell">
+              <AgentDetail
+                agent={localAgents.selected}
+                skills={localAgents.skills}
+                tab={localAgents.tab}
+                onTab={localAgents.setTab}
+                onInstalled={() => {
+                  void localAgents.refresh();
+                  setListRefreshKey((key) => key + 1);
                 }}
-                onSavePrompt={async (data) => {
-                  const { promptAPI } = await import("@/lib/seekdb/api");
-                  const id = `prompt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-                  await promptAPI.create({
-                    id,
-                    title: data.title,
-                    content: data.content,
-                    description: data.description,
-                    category: data.category,
-                    tags: data.tags,
-                  });
-                  setListRefreshKey(k => k + 1);
-                }}
-                onSaveSkill={async (data) => {
-                  const { agentSkillAPI } = await import("@/lib/seekdb/api");
-                  const id = `skill_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-                  await agentSkillAPI.create({
-                    id,
-                    name: data.name,
-                    description: data.description,
-                    category: data.category,
-                    tags: data.tags,
-                    template: data.instructions,
-                  });
-                  setListRefreshKey(k => k + 1);
+                onOpenSkill={(skillId) => {
+                  setActiveTab("skills");
+                  setSelectedSkillId(skillId);
+                  setViewMode("skills");
                 }}
               />
             </div>
           )}
 
           {/* Prompt Views */}
-          {activeTab === "prompts" && (
-            <>
-              {(viewMode === "prompts" ||
-                viewMode === "prompt-create" ||
-                viewMode === "prompt-edit") && (
-                <div className="email-workspace">
-                  <div className="email-topbar">
-                    <div className="email-topbar-inner">
-                      <div className="email-topbar-search">
-                        <Search size={16} className="email-topbar-search-icon" aria-hidden />
-                        <input
-                          ref={promptsSearchInputRef}
-                          type="text"
-                          className="email-topbar-input"
-                          placeholder={t.promptList.searchPlaceholder}
-                          value={promptsSearch}
-                          onChange={(e) => setPromptsSearch(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Escape") {
-                              setPromptsSearch("");
-                              (e.target as HTMLInputElement).blur();
-                            } else if (e.key === "ArrowDown") {
-                              e.preventDefault();
-                              const el = document.querySelector(
-                                ".email-list-panel .sidebar-list",
-                              ) as HTMLElement | null;
-                              el?.focus();
-                            }
-                          }}
-                        />
-                        {promptsSearch ? (
-                          <button
-                            type="button"
-                            className="email-topbar-clear"
-                            aria-label="clear"
-                            onClick={() => {
-                              setPromptsSearch("");
-                              promptsSearchInputRef.current?.focus();
-                            }}
-                          >
-                            <X size={14} />
-                          </button>
-                        ) : (
-                          <span className="email-topbar-kbd">
-                            <kbd className="skbd">⌘F</kbd>
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        className="email-topbar-new-btn"
-                        onClick={handleCreatePrompt}
-                      >
-                        <PlusCircle size={16} />
-                        <span>{t.newPrompt}</span>
-                      </button>
-                    </div>
-                  </div>
-                  <div className="email-layout">
-                  {/* Left: compact list */}
-                  <div
-                    className={`email-list-panel${listPanelCollapsed ? " list-panel-collapsed" : ""}`}
-                    style={!listPanelCollapsed ? { width: listPanelWidth, minWidth: listPanelWidth, maxWidth: listPanelWidth } : undefined}
+          {promptWorkspace && (
+            <div className="detail-shell">
+              {(viewMode === "prompts" || viewMode === "prompt-view" || viewMode === "prompt-versions") && selectedPromptId && (
+                <div className="detail-tabs">
+                  <button
+                    type="button"
+                    className={`detail-tab${viewMode === "prompt-versions" ? "" : " active"}`}
+                    onClick={() => setViewMode("prompts")}
                   >
-                    {!listPanelCollapsed && (
-                      <PromptList
-                        key={`prompts-email-${listRefreshKey}`}
-                        variant="sidebar"
-                        listTitle={t.tabs.prompts}
-                        selectedId={selectedPromptId}
-                        onSelectPrompt={handleSelectPrompt}
-                        onEditPrompt={handleEditPrompt}
-                        onViewVersions={handleViewPromptVersions}
-                        onDeletePrompt={handlePromptDeletedFromList}
-                        libraryId={selectedLibraryId}
-                        tagIds={selectedTagIds}
-                        libraries={libraries}
-                        onLibraryChanged={loadLibraries}
-                        autoSelectFirst={viewMode === "prompts"}
-                        currentUser={currentUser}
-                        hideHeader
-                        searchValue={promptsSearch}
-                        onSearchValueChange={setPromptsSearch}
-                      />
-                    )}
-                    <div className="list-resize-handle" onMouseDown={handleListPanelDragStart}>
-                      <button
-                        className="list-panel-toggle"
-                        onClick={toggleListPanel}
-                        title={listPanelCollapsed ? "展开列表" : "收起列表"}
-                      >
-                        {listPanelCollapsed ? <ChevronRight size={11} /> : <ChevronLeft size={11} />}
-                      </button>
-                    </div>
-                  </div>
-                  {/* Right: 浏览为详情，新建/编辑为表单 */}
-                  <div className="email-detail-panel">
-                    {viewMode === "prompts" ? (
-                      selectedPromptId ? (
-                        <PromptView
-                          promptId={selectedPromptId}
-                          libraries={libraries}
-                          onEdit={() => handleEditPrompt(selectedPromptId)}
-                          onBack={() => setSelectedPromptId(null)}
-                          onViewVersions={(versionGroupId) => handleViewPromptVersions(versionGroupId)}
-                        />
-                      ) : (
-                        <div className="email-empty-detail">
-                          <FileText size={40} className="empty-icon" />
-                          <p>{t.empty.promptTitle}</p>
-                          <span>{t.empty.promptDesc}</span>
-                          <button className="btn btn-primary" onClick={handleCreatePrompt}>
-                            {t.empty.promptCreate}
-                          </button>
-                        </div>
-                      )
-                    ) : (
-                      <div className="form-view form-view--panel">
-                        <PromptForm
-                          promptId={
-                            viewMode === "prompt-edit"
-                              ? selectedPromptId || undefined
-                              : undefined
-                          }
-                          promptVersionId={selectedPromptVersionId || undefined}
-                          libraries={libraries}
-                          cloudFolders={cloudFolders}
-                          defaultLibraryId={selectedLibraryId}
-                          onTagsChanged={loadTags}
-                          onSuccess={handlePromptFormSuccess}
-                          onCancel={handlePromptFormCancel}
-                        />
-                      </div>
-                    )}
-                  </div>
-                  </div>
+                    {t.pageViews.detailContent}
+                  </button>
+                  <button
+                    type="button"
+                    className={`detail-tab${viewMode === "prompt-versions" ? " active" : ""}`}
+                    disabled={!promptGroupId && !selectedVersionPromptId}
+                    onClick={() => {
+                      const groupId = promptGroupId || selectedVersionPromptId;
+                      if (groupId) handleViewPromptVersions(groupId);
+                    }}
+                  >
+                    {t.pageViews.detailVersions}
+                  </button>
                 </div>
               )}
-
-              {viewMode === "prompt-versions" && selectedVersionPromptId && (
-                <div className="versions-view">
-                  <div className="view-header">
-                    <button
-                      onClick={handleBackToPromptList}
-                      className="btn-back"
-                    >
-                      <ArrowLeft size={16} /> {t.back}
+              <div className="detail-body">
+                {viewMode === "prompt-versions" && selectedVersionPromptId ? (
+                  <div className="versions-view">
+                    <PromptVersionList
+                      promptId={selectedVersionPromptId}
+                      onSelectVersion={(versionId) => {
+                        setSelectedPromptId(versionId);
+                        setViewMode("prompts");
+                      }}
+                      onCreateVersion={handleCreatePromptVersion}
+                    />
+                  </div>
+                ) : viewMode === "prompt-create" || viewMode === "prompt-edit" ? (
+                  <div className="form-view form-view--panel">
+                    <PromptForm
+                      promptId={viewMode === "prompt-edit" ? selectedPromptId || undefined : undefined}
+                      promptVersionId={selectedPromptVersionId || undefined}
+                      libraries={libraries}
+                      cloudFolders={cloudFolders}
+                      defaultLibraryId={selectedLibraryId}
+                      onTagsChanged={loadTags}
+                      onSuccess={handlePromptFormSuccess}
+                      onCancel={handlePromptFormCancel}
+                    />
+                  </div>
+                ) : selectedPromptId ? (
+                  <PromptView
+                    promptId={selectedPromptId}
+                    libraries={libraries}
+                    onEdit={() => handleEditPrompt(selectedPromptId)}
+                    onBack={() => setSelectedPromptId(null)}
+                    onViewVersions={(versionGroupId) => handleViewPromptVersions(versionGroupId)}
+                    onGroupId={setPromptGroupId}
+                  />
+                ) : (
+                  <div className="email-empty-detail">
+                    <FileText size={40} className="empty-icon" />
+                    <p>{t.empty.promptTitle}</p>
+                    <span>{t.empty.promptDesc}</span>
+                    <button className="btn btn-primary" onClick={handleCreatePrompt}>
+                      {t.empty.promptCreate}
                     </button>
                   </div>
-                  <PromptVersionList
-                    promptId={selectedVersionPromptId}
-                    onSelectVersion={(versionId) => {
-                      setSelectedPromptId(versionId);
-                      setViewMode("prompts");
-                    }}
-                    onCreateVersion={handleCreatePromptVersion}
-                  />
-                </div>
-              )}
-
-              {viewMode === "prompt-view" && selectedPromptId && (
-                <PromptView
-                  promptId={selectedPromptId}
-                  libraries={libraries}
-                  onEdit={() => handleEditPrompt(selectedPromptId)}
-                  onBack={handleBackToPromptList}
-                  onViewVersions={(versionGroupId) => handleViewPromptVersions(versionGroupId)}
-                />
-              )}
-            </>
+                )}
+              </div>
+            </div>
           )}
 
           {/* Agent Skills Views */}
-          {activeTab === "skills" && (
-            <>
-              {(viewMode === "skills" ||
-                viewMode === "skill-create" ||
-                viewMode === "skill-edit") && (
-                <div className="email-workspace">
-                  <div className="email-topbar">
-                    <div className="email-topbar-inner">
-                      <div className="email-topbar-search">
-                        <Search size={16} className="email-topbar-search-icon" aria-hidden />
-                        <input
-                          ref={skillsSearchInputRef}
-                          type="text"
-                          className="email-topbar-input"
-                          placeholder="搜索技能..."
-                          value={skillsSearch}
-                          onChange={(e) => setSkillsSearch(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Escape") {
-                              setSkillsSearch("");
-                              (e.target as HTMLInputElement).blur();
-                            } else if (e.key === "ArrowDown") {
-                              e.preventDefault();
-                              const el = document.querySelector(
-                                ".email-list-panel .sidebar-list",
-                              ) as HTMLElement | null;
-                              el?.focus();
-                            }
-                          }}
-                        />
-                        {skillsSearch ? (
-                          <button
-                            type="button"
-                            className="email-topbar-clear"
-                            aria-label="clear"
-                            onClick={() => {
-                              setSkillsSearch("");
-                              skillsSearchInputRef.current?.focus();
-                            }}
-                          >
-                            <X size={14} />
-                          </button>
-                        ) : (
-                          <span className="email-topbar-kbd">
-                            <kbd className="skbd">⌘F</kbd>
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        className="email-topbar-new-btn"
-                        onClick={() => setRemoteInstallOpen(true)}
-                        title={t.skillRemote.openButton}
-                      >
-                        <DownloadCloud size={16} />
-                        <span>{t.skillRemote.openButton}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="email-topbar-new-btn"
-                        onClick={handleCreateSkill}
-                      >
-                        <PlusCircle size={16} />
-                        <span>{t.newSkill}</span>
-                      </button>
-                    </div>
-                  </div>
-                  <div className="email-layout">
-                  {/* Left: compact list */}
-                  <div
-                    className={`email-list-panel${listPanelCollapsed ? " list-panel-collapsed" : ""}`}
-                    style={!listPanelCollapsed ? { width: listPanelWidth, minWidth: listPanelWidth, maxWidth: listPanelWidth } : undefined}
+          {skillWorkspace && (
+            <div className="detail-shell">
+              {(viewMode === "skills" || viewMode === "skill-view" || viewMode === "skill-versions") && selectedSkillId && (
+                <div className="detail-tabs">
+                  <button
+                    type="button"
+                    className={`detail-tab${viewMode === "skill-versions" ? "" : " active"}`}
+                    onClick={() => setViewMode("skills")}
                   >
-                    {!listPanelCollapsed && (
-                      <AgentSkillList
-                        key={`skills-email-${listRefreshKey}`}
-                        variant="sidebar"
-                        listTitle={t.tabs.skills}
-                        selectedId={selectedSkillId}
-                        onSelectSkill={handleSelectSkill}
-                        onEditSkill={handleEditSkill}
-                        onViewVersions={handleViewSkillVersions}
-                        onDeleteSkill={handleSkillDeletedFromList}
-                        libraryId={selectedLibraryId}
-                        tagIds={selectedTagIds}
-                        libraries={libraries}
-                        onLibraryChanged={loadLibraries}
-                        autoSelectFirst={viewMode === "skills"}
-                        hideHeader
-                        searchValue={skillsSearch}
-                        onSearchValueChange={setSkillsSearch}
-                      />
-                    )}
-                    <div className="list-resize-handle" onMouseDown={handleListPanelDragStart}>
-                      <button
-                        className="list-panel-toggle"
-                        onClick={toggleListPanel}
-                        title={listPanelCollapsed ? "展开列表" : "收起列表"}
-                      >
-                        {listPanelCollapsed ? <ChevronRight size={11} /> : <ChevronLeft size={11} />}
-                      </button>
-                    </div>
-                  </div>
-                  {/* Right: 浏览为详情，新建/编辑为表单 */}
-                  <div className="email-detail-panel">
-                    {viewMode === "skills" ? (
-                      selectedSkillId ? (
-                        <AgentSkillView
-                          skillId={selectedSkillId}
-                          libraries={libraries}
-                          onEdit={() => handleEditSkill(selectedSkillId)}
-                          onBack={() => setSelectedSkillId(null)}
-                          onViewVersions={(versionGroupId) => handleViewSkillVersions(versionGroupId)}
-                        />
-                      ) : (
-                        <div className="email-empty-detail">
-                          <Sparkles size={40} className="empty-icon" />
-                          <p>{t.empty.skillTitle}</p>
-                          <button className="btn btn-primary" onClick={handleCreateSkill}>
-                            {t.empty.skillCreate}
-                          </button>
-                        </div>
-                      )
-                    ) : (
-                      <div className="form-view form-view--panel">
-                        <AgentSkillForm
-                          skillId={
-                            viewMode === "skill-edit"
-                              ? selectedSkillId || undefined
-                              : undefined
-                          }
-                          skillVersionId={selectedSkillVersionId || undefined}
-                          libraries={libraries}
-                          cloudFolders={cloudFolders}
-                          defaultLibraryId={selectedLibraryId}
-                          onTagsChanged={loadTags}
-                          onSuccess={handleSkillFormSuccess}
-                          onCancel={handleSkillFormCancel}
-                        />
-                      </div>
-                    )}
-                  </div>
-                  </div>
-                  <RemoteSkillInstallPanel
-                    open={remoteInstallOpen}
-                    onClose={() => setRemoteInstallOpen(false)}
-                    libraryId={selectedLibraryId?.startsWith("cloud:") ? null : selectedLibraryId}
-                    onInstalled={() => {
-                      setListRefreshKey((k) => k + 1);
-                      setRemoteInstallOpen(false);
+                    {t.pageViews.detailContent}
+                  </button>
+                  <button
+                    type="button"
+                    className={`detail-tab${viewMode === "skill-versions" ? " active" : ""}`}
+                    disabled={!skillGroupId && !selectedVersionSkillId}
+                    onClick={() => {
+                      const groupId = skillGroupId || selectedVersionSkillId;
+                      if (groupId) handleViewSkillVersions(groupId);
                     }}
-                  />
+                  >
+                    {t.pageViews.detailVersions}
+                  </button>
                 </div>
               )}
-              
-               {viewMode === "skill-view" && selectedSkillId && (
-                   <AgentSkillView
-                     skillId={selectedSkillId}
-                     libraries={libraries}
-                     onEdit={() => handleEditSkill(selectedSkillId)}
-                     onBack={handleBackToSkillList}
-                     onViewVersions={(versionGroupId) => handleViewSkillVersions(versionGroupId)}
-                   />
-               )}
-            </>
+              <div className="detail-body">
+                {viewMode === "skill-versions" && selectedVersionSkillId ? (
+                  <SkillVersionPane
+                    skillId={selectedVersionSkillId}
+                    onSelectVersion={(versionId) => {
+                      setSelectedSkillId(versionId);
+                      setViewMode("skills");
+                    }}
+                    onCreateVersion={handleCreateSkillVersion}
+                  />
+                ) : viewMode === "skill-create" || viewMode === "skill-edit" ? (
+                  <div className="form-view form-view--panel">
+                    <AgentSkillForm
+                      skillId={viewMode === "skill-edit" ? selectedSkillId || undefined : undefined}
+                      skillVersionId={selectedSkillVersionId || undefined}
+                      libraries={libraries}
+                      cloudFolders={cloudFolders}
+                      defaultLibraryId={selectedLibraryId}
+                      onTagsChanged={loadTags}
+                      onSuccess={handleSkillFormSuccess}
+                      onCancel={handleSkillFormCancel}
+                    />
+                  </div>
+                ) : selectedSkillId ? (
+                  <AgentSkillView
+                    skillId={selectedSkillId}
+                    libraries={libraries}
+                    onEdit={() => handleEditSkill(selectedSkillId)}
+                    onBack={() => setSelectedSkillId(null)}
+                    onViewVersions={(versionGroupId) => handleViewSkillVersions(versionGroupId)}
+                    onGroupId={setSkillGroupId}
+                  />
+                ) : (
+                  <div className="email-empty-detail">
+                    <Sparkles size={40} className="empty-icon" />
+                    <p>{t.empty.skillTitle}</p>
+                    <button className="btn btn-primary" onClick={handleCreateSkill}>
+                      {t.empty.skillCreate}
+                    </button>
+                  </div>
+                )}
+              </div>
+              <RemoteSkillInstallPanel
+                open={remoteInstallOpen}
+                onClose={() => setRemoteInstallOpen(false)}
+                libraryId={selectedLibraryId?.startsWith("cloud:") ? null : selectedLibraryId}
+                onInstalled={() => {
+                  setListRefreshKey((k) => k + 1);
+                  setRemoteInstallOpen(false);
+                }}
+              />
+            </div>
           )}
 
           {/* Discover View */}
           {activeTab === "discover" && viewMode === "discover" && (
             <div className="market-view">
-              <Market
-                onImportSuccess={handleMarketImportSuccess}
-                section={discoverSection}
-                focusId={discoverFocusId}
-              />
+              <div className="detail-tabs">
+                <button
+                  type="button"
+                  className={`detail-tab${discoverSection === "overview" ? " active" : ""}`}
+                  onClick={() => openDiscover("overview")}
+                >
+                  {t.tabs.market}
+                </button>
+                <button
+                  type="button"
+                  className={`detail-tab${discoverSection === "prompts" ? " active" : ""}`}
+                  onClick={() => openDiscover("prompts")}
+                >
+                  {t.sidebar.discoverPrompts}
+                </button>
+                <button
+                  type="button"
+                  className={`detail-tab${discoverSection === "skills" ? " active" : ""}`}
+                  onClick={() => openDiscover("skills")}
+                >
+                  {t.sidebar.discoverSkills}
+                </button>
+              </div>
+              <div className="market-body">
+                <Market
+                  onImportSuccess={handleMarketImportSuccess}
+                  section={discoverSection}
+                  focusId={discoverFocusId}
+                />
+              </div>
             </div>
           )}
 
           {/* Adapters View */}
           {!LOCAL_FIRST && activeTab === "adapters" && viewMode === "adapters" && (
-            <div className="adapters-view" style={{ flex: 1, overflow: "auto" }}>
+            <div className="adapters-view" style={{ flex: 1, overflow: "auto", padding: "2rem 2.5rem" }}>
               <AdaptersPlayground />
             </div>
           )}
@@ -1453,14 +1538,316 @@ export default function Home() {
         </div>
       </main>
 
+      {generateOpen && (
+        <div className="generate-mask" onClick={() => setGenerateOpen(false)}>
+          <div
+            className="generate-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.generate.title}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="generate-close"
+              aria-label={t.skillRemote.close}
+              onClick={() => setGenerateOpen(false)}
+            >
+              <X size={16} />
+            </button>
+            <SearchHome
+              key={generateType}
+              variant="dialog"
+              initialType={generateType}
+              onOpenAiSettings={() => {
+                setGenerateOpen(false);
+                handleOpenSettings("ai");
+              }}
+              onNavigate={() => undefined}
+              onSavePrompt={async (data) => {
+                const id = `prompt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+                await promptAPI.create({
+                  id,
+                  title: data.title,
+                  content: data.content,
+                  description: data.description,
+                  category: data.category,
+                  tags: data.tags,
+                });
+                setListRefreshKey((key) => key + 1);
+              }}
+              onSaveSkill={async (data) => {
+                const id = `skill_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+                await agentSkillAPI.create({
+                  id,
+                  name: data.name,
+                  description: data.description,
+                  category: data.category,
+                  tags: data.tags,
+                  template: data.instructions,
+                });
+                setListRefreshKey((key) => key + 1);
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       <style jsx>{`
         .app-container {
           display: flex;
           height: 100vh;
           overflow: hidden;
-          background: var(--bg-app);
+          background: transparent;
           color: var(--text-primary);
           position: relative;
+        }
+
+        .icon-rail {
+          width: 72px;
+          flex-shrink: 0;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          background: var(--bg-sidebar);
+          border-right: 1px solid var(--border-color);
+          padding: 36px 0 10px;
+          z-index: 3;
+        }
+
+        .rail-logo {
+          display: flex;
+          margin-bottom: 6px;
+        }
+
+        .rail-logo img {
+          width: 28px;
+          height: 28px;
+          border-radius: 8px;
+        }
+
+        .rail-nav {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 2px;
+          width: 100%;
+          flex: 1;
+          padding-top: 10px;
+        }
+
+        .rail-item {
+          width: 64px;
+          border: none;
+          background: transparent;
+          color: var(--text-tertiary);
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 4px;
+          padding: 6px 0;
+          cursor: pointer;
+          font-size: 10px;
+          line-height: 1.15;
+        }
+
+        .rail-glyph {
+          width: 36px;
+          height: 36px;
+          border-radius: 10px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: var(--text-secondary);
+        }
+
+        .rail-item:hover .rail-glyph {
+          background: var(--bg-item-hover);
+          color: var(--text-primary);
+        }
+
+        .rail-item.active {
+          color: var(--text-primary);
+        }
+
+        .rail-item.active .rail-glyph {
+          background: var(--nav-active-bg);
+          color: var(--nav-active-fg);
+        }
+
+        .rail-item.active:hover .rail-glyph {
+          background: var(--accent-color);
+          color: #fff;
+        }
+
+        .rail-footer {
+          margin-top: auto;
+          padding-top: 8px;
+        }
+
+        .section-column {
+          position: relative;
+          flex-shrink: 0;
+          height: 100%;
+          display: flex;
+          flex-direction: column;
+          background: var(--bg-sidebar);
+          border-right: 1px solid var(--border-color);
+          min-width: 0;
+          overflow: visible;
+        }
+
+        .section-column.list-panel-collapsed {
+          width: 20px !important;
+          min-width: 20px !important;
+          max-width: 20px !important;
+        }
+
+        .section-column.list-panel-collapsed .section-head,
+        .section-column.list-panel-collapsed .section-search,
+        .section-column.list-panel-collapsed .section-filters,
+        .section-column.list-panel-collapsed .section-list {
+          display: none;
+        }
+
+        .section-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 16px 12px 8px;
+          flex-shrink: 0;
+        }
+
+        .section-title {
+          display: flex;
+          align-items: baseline;
+          gap: 8px;
+          min-width: 0;
+        }
+
+        .section-title h2 {
+          margin: 0;
+          font-size: 15px;
+          font-weight: 650;
+          letter-spacing: -0.02em;
+        }
+
+        .section-count {
+          font-size: 12px;
+          color: var(--text-tertiary);
+          white-space: nowrap;
+        }
+
+        .section-actions {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+
+        .section-action {
+          height: 28px;
+          padding: 0 8px;
+          border: none;
+          border-radius: 8px;
+          background: var(--accent-color);
+          color: #fff;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          font-size: 12px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+
+        .section-action.ghost {
+          background: transparent;
+          color: var(--text-secondary);
+          border: 1px solid var(--border-color);
+          padding: 0;
+          width: 28px;
+          justify-content: center;
+        }
+
+        .section-search {
+          padding: 0 12px 8px;
+          flex-shrink: 0;
+        }
+
+        .section-search .email-topbar-search {
+          width: 100%;
+        }
+
+        .section-filters {
+          flex-shrink: 0;
+          max-height: 38%;
+          overflow: auto;
+        }
+
+        .section-list {
+          flex: 1;
+          min-height: 0;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .section-list.discover-scroll {
+          overflow: auto;
+        }
+
+        .section-list > :global(.prompt-list),
+        .section-list > :global(.agent-skill-list) {
+          flex: 1;
+          min-height: 0;
+          height: 100%;
+        }
+
+        .detail-shell {
+          flex: 1;
+          min-height: 0;
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+          background: var(--bg-app);
+        }
+
+        .detail-tabs {
+          flex-shrink: 0;
+          display: flex;
+          gap: 4px;
+          padding: 0 20px;
+          border-bottom: 1px solid var(--border-color);
+          background: var(--bg-app);
+        }
+
+        .detail-tab {
+          background: none;
+          border: none;
+          color: var(--text-tertiary);
+          font-size: 13px;
+          padding: 12px 10px 10px;
+          cursor: pointer;
+          border-bottom: 2px solid transparent;
+          margin-bottom: -1px;
+        }
+
+        .detail-tab.active {
+          color: var(--accent-color);
+          border-bottom-color: var(--accent-color);
+          font-weight: 600;
+        }
+
+        .detail-tab:disabled {
+          opacity: 0.4;
+          cursor: default;
+        }
+
+        .detail-body {
+          flex: 1;
+          min-height: 0;
+          overflow: auto;
         }
 
         /* Sidebar Styles */
@@ -1497,7 +1884,7 @@ export default function Home() {
           gap: 10px;
           padding: 12px 12px 14px;
           border-top: 1px solid var(--border-color);
-          background: rgba(0, 0, 0, 0.12);
+          background: transparent;
           box-sizing: border-box;
         }
 
@@ -1732,18 +2119,30 @@ export default function Home() {
         /* Main Content Styles */
         .main-content {
           flex: 1;
+          display: flex;
+          flex-direction: column;
           background: var(--bg-content);
-          overflow-y: auto;
-          overflow-x: hidden;
+          overflow: hidden;
           position: relative;
           min-width: 0;
+          min-height: 0;
         }
 
         .content-wrapper {
-          padding: 2.5rem;
+          padding: 0;
           width: 100%;
-          min-height: 100%;
+          flex: 1;
+          min-height: 0;
           box-sizing: border-box;
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+        }
+
+        .content-wrapper.content-padded {
+          padding: 2rem 2.5rem 3rem;
+          overflow: auto;
+          display: block;
         }
 
         .form-view,
@@ -2196,14 +2595,63 @@ export default function Home() {
         }
         
         .market-view {
-            height: calc(100vh - 5rem);
-            margin: -2.5rem;
+            flex: 1;
+            min-height: 0;
+            height: 100%;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .market-body {
+            flex: 1;
+            min-height: 0;
         }
         
         .home-view {
-            height: calc(100vh);
-            margin: -2.5rem;
+            flex: 1;
+            min-height: 0;
+            height: 100%;
+            margin: 0;
             overflow: hidden;
+        }
+
+        .generate-mask {
+            position: fixed;
+            inset: 0;
+            z-index: 80;
+            background: rgba(0, 0, 0, 0.45);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 28px 16px;
+        }
+
+        .generate-panel {
+            position: relative;
+            width: min(920px, 100%);
+            height: min(860px, 100%);
+            background: var(--bg-app);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            overflow: hidden;
+        }
+
+        .generate-close {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            z-index: 2;
+            width: 32px;
+            height: 32px;
+            border: none;
+            border-radius: 8px;
+            background: var(--bg-sidebar);
+            color: var(--text-secondary);
+            display: grid;
+            place-items: center;
+            cursor: pointer;
         }
         
         .home-sidebar-info {
@@ -2249,13 +2697,15 @@ function AgentSkillView({
   libraries,
   onEdit,
   onBack,
-  onViewVersions
+  onViewVersions,
+  onGroupId,
 }: {
   skillId: string;
   libraries: LibraryItem[];
   onEdit: () => void;
   onBack: () => void;
   onViewVersions: (versionGroupId: string) => void;
+  onGroupId?: (groupId: string) => void;
 }) {
   const { t, locale } = useLocale();
   const pv = t.pageViews;
@@ -2280,6 +2730,7 @@ function AgentSkillView({
       const { agentSkillAPI } = await import("@/lib/seekdb/api");
       const data = await agentSkillAPI.get(skillId);
       setSkill(data);
+      if (data?.skillId) onGroupId?.(data.skillId);
     } catch (err) {
       setError(err instanceof Error ? err.message : pv.errorLoad);
     } finally {
@@ -2944,6 +3395,16 @@ function AgentSkillView({
   );
 }
 
+function AgentEntryIcon({ agentId, size }: { agentId: string; size: number }) {
+  const known = isKnownAgentIcon(agentId);
+  const colorClass = agentIconColorClass(agentId);
+  return (
+    <div className={`install-agent-icon${colorClass ? ` ${colorClass}` : ""}`}>
+      {known ? <AgentIcon agentId={agentId} size={size} /> : <Package size={size} />}
+    </div>
+  );
+}
+
 // 「安装 Skill」弹层组件：选择本地已安装的 AI 工具 或 导出到指定文件夹
 function InstallSkillModal({
   skillName,
@@ -3022,9 +3483,7 @@ function InstallSkillModal({
                         onClick={() => onInstallToAgent(a.id)}
                         disabled={installing}
                       >
-                        <div className="install-agent-icon">
-                          <Package size={18} />
-                        </div>
+                        <AgentEntryIcon agentId={a.id} size={18} />
                         <div className="install-agent-main">
                           <div className="install-agent-name">
                             {a.name}
@@ -3088,9 +3547,7 @@ function InstallSkillModal({
                           onClick={() => onInstallToAgent(a.id)}
                           disabled={installing}
                         >
-                          <div className="install-agent-icon">
-                            <Package size={16} />
-                          </div>
+                          <AgentEntryIcon agentId={a.id} size={16} />
                           <div className="install-agent-main">
                             <div className="install-agent-name">
                               {a.name}
@@ -3271,6 +3728,22 @@ function InstallSkillModal({
           color: #22c55e;
         }
 
+        .agent-ic-claude {
+          background: rgba(217, 119, 87, 0.15);
+        }
+
+        .agent-ic-gemini {
+          background: rgba(142, 117, 178, 0.15);
+        }
+
+        .agent-ic-trae {
+          background: rgba(50, 240, 140, 0.12);
+        }
+
+        .agent-ic-kiro {
+          background: rgba(144, 70, 255, 0.16);
+        }
+
         .install-agent-main {
           flex: 1;
           min-width: 0;
@@ -3389,13 +3862,15 @@ function PromptView({
   libraries,
   onEdit,
   onBack,
-  onViewVersions
+  onViewVersions,
+  onGroupId,
 }: {
   promptId: string;
   libraries: LibraryItem[];
   onEdit: () => void;
   onBack: () => void;
   onViewVersions: (versionGroupId: string) => void;
+  onGroupId?: (groupId: string) => void;
 }) {
   const { t } = useLocale();
   const pv = t.pageViews;
@@ -3404,6 +3879,8 @@ function PromptView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  /** 含变量的待复制 prompt（复制前弹变量填充层） */
+  const [fillTarget, setFillTarget] = useState<PromptMetadata | null>(null);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState({ title: "", description: "", content: "", category: "other" });
@@ -3419,6 +3896,7 @@ function PromptView({
       const data = await promptAPI.get(promptId);
       setPrompt(data);
       if (data) {
+        onGroupId?.(data.promptId);
         setDraft({
           title: data.title,
           description: data.description || "",
@@ -3433,21 +3911,49 @@ function PromptView({
     }
   };
 
-  const handleCopyPrompt = async () => {
-    if (!prompt) return;
+  const copyCounted = async (target: PromptMetadata, text: string) => {
     try {
-      await navigator.clipboard.writeText(prompt.content);
+      await navigator.clipboard.writeText(text);
       void showDesktopNotification({
         kind: "copy",
         title: st.notifToastCopyTitle,
-        body: st.notifToastCopyBody(prompt.title),
+        body: st.notifToastCopyBody(target.title),
       });
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+      const { promptAPI } = await import("@/lib/seekdb/api");
+      void promptAPI.incrementUses(target.id).catch(() => {});
     } catch {
       // fallback
     }
   };
+
+  const handleCopyPrompt = async () => {
+    if (!prompt) return;
+    // 含 {{var}} 时先弹填充层，填完再复制
+    if (extractVariables(prompt.content).length > 0) {
+      setFillTarget(prompt);
+      return;
+    }
+    await copyCounted(prompt, prompt.content);
+  };
+
+  const handleFillConfirm = async (values: Record<string, string>) => {
+    if (!fillTarget) return;
+    const text = fillTemplate(fillTarget.content, values);
+    const target = fillTarget;
+    setFillTarget(null);
+    await copyCounted(target, text);
+  };
+
+  /** 填充层变量集：以 content 提取为准，同名保留手动元数据 */
+  const fillVars = fillTarget
+    ? (() => {
+        const names = extractVariables(fillTarget.content);
+        const meta = fillTarget.variables ?? [];
+        return names.map((name) => meta.find((v) => v.name === name) ?? { name, required: true });
+      })()
+    : [];
 
   const handleSaveInline = async () => {
     if (!prompt) return;
@@ -3590,6 +4096,15 @@ function PromptView({
              </div>
          </div>
       </div>
+
+      {fillTarget && (
+        <VariableFillModal
+          promptTitle={fillTarget.title}
+          variables={fillVars}
+          onConfirm={handleFillConfirm}
+          onClose={() => setFillTarget(null)}
+        />
+      )}
 
       <style jsx>{`
         .prompt-view {

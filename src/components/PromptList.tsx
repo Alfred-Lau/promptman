@@ -10,6 +10,8 @@ import { showDesktopNotification } from '@/lib/desktopNotify'
 import StorageStatusBadge from '@/components/StorageStatusBadge'
 import { resolveLibraryOrCategoryLabel } from '@/lib/libraryLabel'
 import { isExternalSyncedPromptId, partitionRowsByExternalSync } from '@/lib/externalSyncIds'
+import { extractVariables, fillTemplate } from '@/lib/promptVariables'
+import VariableFillModal from '@/components/VariableFillModal'
 
 interface PromptListProps {
   onSelectPrompt?: (promptId: string) => void
@@ -37,6 +39,8 @@ interface PromptListProps {
   searchValue?: string
   /** 受控搜索值变更回调 */
   onSearchValueChange?: (v: string) => void
+  /** 当前可见条目数 */
+  onCountChange?: (count: number) => void
 }
 
 interface PromptRow {
@@ -63,6 +67,7 @@ export default function PromptList({
   hideHeader = false,
   searchValue,
   onSearchValueChange,
+  onCountChange,
 }: PromptListProps) {
   const { t } = useLocale()
   const pl = t.promptList
@@ -80,6 +85,8 @@ export default function PromptList({
   const [searchResults, setSearchResults] = useState<GetResult | null>(null)
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null)
   const [copySuccess, setCopySuccess] = useState<string | null>(null)
+  /** 含变量的待复制 prompt（复制前弹变量填充层） */
+  const [fillTarget, setFillTarget] = useState<PromptMetadata | null>(null)
   const [focusedIdx, setFocusedIdx] = useState(-1)
   const [uploadingId, setUploadingId] = useState<string | null>(null)
   const [showMoveMenu, setShowMoveMenu] = useState<string | null>(null)
@@ -210,12 +217,9 @@ export default function PromptList({
     }
   }
 
-  // 复制prompt内容到剪贴板
-  const handleCopy = async (prompt: PromptMetadata, e?: React.MouseEvent) => {
-    e?.stopPropagation()
-    setMenuOpenId(null)
-    try {
-      await navigator.clipboard.writeText(prompt.content)
+  // 复制最终文本（弹层确认后或无变量直复制），并计数
+  const copyCounted = async (prompt: Pick<PromptMetadata, 'id' | 'title'>, text: string) => {    try {
+      await navigator.clipboard.writeText(text)
       setCopySuccess(prompt.title)
       void showDesktopNotification({
         kind: 'copy',
@@ -223,9 +227,29 @@ export default function PromptList({
         body: st.notifToastCopyBody(prompt.title),
       })
       setTimeout(() => setCopySuccess(null), 2000)
+      void promptAPI.incrementUses(prompt.id).catch(() => {})
     } catch (err) {
       setError(pl.errorCopy)
     }
+  }
+
+  /** 填充层变量集：以 content 提取为准，同名保留手动元数据 */
+  const effectiveFillVars = useMemo(() => {
+    if (!fillTarget) return []
+    const names = extractVariables(fillTarget.content)
+    const meta = fillTarget.variables ?? []
+    return names.map((name) => meta.find((v) => v.name === name) ?? { name, required: true })
+  }, [fillTarget])
+
+  // 复制prompt内容到剪贴板（含 {{var}} 时先弹填充层）
+  const handleCopy = async (prompt: PromptMetadata, e?: React.MouseEvent) => {
+    e?.stopPropagation()
+    setMenuOpenId(null)
+    if (extractVariables(prompt.content).length > 0) {
+      setFillTarget(prompt)
+      return
+    }
+    await copyCounted(prompt, prompt.content)
   }
 
   // 切换菜单
@@ -326,6 +350,10 @@ export default function PromptList({
     () => [...userPromptRows, ...(showExternalPromptRows ? externalPromptRows : [])],
     [userPromptRows, externalPromptRows, showExternalPromptRows],
   )
+
+  useEffect(() => {
+    onCountChange?.(displayPromptRows.length)
+  }, [displayPromptRows.length, onCountChange])
 
   // 自动选中第一项（过滤后的第一个可见项：优先用户创建）
   useEffect(() => {
@@ -1215,8 +1243,9 @@ export default function PromptList({
         }
 
         .sidebar-item.selected {
-          background: var(--accent-muted);
-          border-color: rgba(99, 102, 241, 0.15);
+          background: rgba(99, 102, 241, 0.12);
+          border-color: var(--accent-color);
+          box-shadow: 0 0 0 1px var(--accent-color);
         }
 
         .sidebar-item.keyboard-focused {
@@ -1758,6 +1787,19 @@ export default function PromptList({
           font-size: 0.85rem;
         }
       `}</style>
+      {fillTarget && (
+        <VariableFillModal
+          promptTitle={fillTarget.title}
+          variables={effectiveFillVars}
+          onConfirm={(values) => {
+            const text = fillTemplate(fillTarget.content, values)
+            const target = fillTarget
+            setFillTarget(null)
+            void copyCounted(target, text)
+          }}
+          onClose={() => setFillTarget(null)}
+        />
+      )}
     </div>
   )
 }
