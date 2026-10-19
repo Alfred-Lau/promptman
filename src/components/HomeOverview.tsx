@@ -533,7 +533,9 @@ export default function HomeOverview() {
           display: flex;
           flex-direction: column;
           gap: 16px;
-          max-width: 1120px;
+          width: 100%;
+          max-width: 1400px;
+          margin: 0 auto;
         }
         .ov-head, .ov-hero, .ov-stat, .ov-card-head, .ov-item, .ov-item-title, .ov-tonal, .ov-filled, .ov-text {
           display: flex;
