@@ -37,6 +37,8 @@ interface AgentSkillListProps {
   searchValue?: string
   /** 受控搜索值变更回调 */
   onSearchValueChange?: (v: string) => void
+  /** 当前可见条目数 */
+  onCountChange?: (count: number) => void
 }
 
 interface AgentSkillRow {
@@ -62,6 +64,7 @@ export default function AgentSkillList({
   hideHeader = false,
   searchValue,
   onSearchValueChange,
+  onCountChange,
 }: AgentSkillListProps) {
   const { t } = useLocale()
   const [skills, setSkills] = useState<GetResult | null>(null)
@@ -300,6 +303,10 @@ export default function AgentSkillList({
     () => [...userSkillRows, ...(showExternalSkillRows ? externalSkillRows : [])],
     [userSkillRows, externalSkillRows, showExternalSkillRows],
   )
+
+  useEffect(() => {
+    onCountChange?.(displaySkillRows.length)
+  }, [displaySkillRows.length, onCountChange])
 
   // 自动选中第一项（优先用户创建）
   useEffect(() => {
@@ -1130,8 +1137,9 @@ export default function AgentSkillList({
         }
 
         .sidebar-item.selected {
-          background: var(--accent-muted);
-          border-color: rgba(99, 102, 241, 0.15);
+          background: rgba(99, 102, 241, 0.12);
+          border-color: var(--accent-color);
+          box-shadow: 0 0 0 1px var(--accent-color);
         }
 
         .sidebar-item.keyboard-focused {

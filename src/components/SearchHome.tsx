@@ -39,6 +39,8 @@ interface SearchHomeProps {
   onSaveSkill?: (data: { name: string; description: string; category: string; tags: string[]; instructions: string }) => Promise<void>;
   /** 未配置 API Key 时打开设置中的 AI 分区 */
   onOpenAiSettings?: () => void;
+  initialType?: GenerateType;
+  variant?: "page" | "dialog";
 }
 
 const QUICK_ICONS = [PenLine, Code2, MessageSquare, BarChart3, Globe, Lightbulb, BookOpen, Bot];
@@ -47,6 +49,8 @@ type GenerateType = "auto" | "prompt" | "skill";
 
 export default function SearchHome({
   onNavigate: _onNavigate,
+  initialType = "auto",
+  variant = "page",
   onSavePrompt,
   onSaveSkill,
   onOpenAiSettings,
@@ -55,7 +59,7 @@ export default function SearchHome({
   const g = t.generate;
 
   const [idea, setIdea] = useState("");
-  const [generateType, setGenerateType] = useState<GenerateType>("auto");
+  const [generateType, setGenerateType] = useState<GenerateType>(initialType);
   const [isGenerating, setIsGenerating] = useState(false);
   const [result, setResult] = useState<GeneratedResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -216,7 +220,7 @@ export default function SearchHome({
     missingApiKey ? g.errorMissingApiKey : error;
 
   return (
-    <div className="sh-root">
+    <div className={`sh-root${variant === "dialog" ? " sh-dialog" : ""}`}>
       {/* Background */}
       <div className="sh-bg" aria-hidden>
         <div className="sh-noise" />
@@ -468,6 +472,15 @@ export default function SearchHome({
           overflow-y: auto;
           overflow-x: hidden;
           padding: 6vh 1.5rem 4rem;
+        }
+
+        .sh-root.sh-dialog {
+          padding: 2.5rem 1.25rem 2rem;
+          align-items: flex-start;
+        }
+
+        .sh-dialog .sh-bg {
+          display: none;
         }
 
         /* ── Background ── */

@@ -33,6 +33,8 @@ interface LibrarySidebarProps {
   currentUser?: { id?: string | number; name?: string | null } | null
   /** PromptHub 云端是否已关联（token 有效） */
   promptHubCloudLinked?: boolean | null
+  /** tree：完整库树；filter：下拉 + 标签，管理时展开原树 */
+  variant?: 'tree' | 'filter'
 }
 
 interface LibraryFormState {
@@ -53,6 +55,7 @@ export default function LibrarySidebar({
   onTagsChanged,
   currentUser,
   promptHubCloudLinked,
+  variant = 'tree',
 }: LibrarySidebarProps) {
   const { t } = useLocale()
   const lib = t.library
@@ -60,6 +63,7 @@ export default function LibrarySidebar({
   const [loading, setLoading] = useState(true)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [showCreate, setShowCreate] = useState(false)
+  const [manageOpen, setManageOpen] = useState(false)
   const [form, setForm] = useState<LibraryFormState>({ name: '', description: '', icon: '📁', color: '#6366f1' })
   const [showIconPicker, setShowIconPicker] = useState(false)
   const [showColorPicker, setShowColorPicker] = useState(false)
@@ -182,8 +186,63 @@ export default function LibrarySidebar({
     }
   }
 
+  const filterMode = variant === 'filter'
+  const showTree = !filterMode || manageOpen
+
   return (
-    <div className="lib-sidebar">
+    <div className={`lib-sidebar${filterMode ? ' lib-filter' : ''}`}>
+      {filterMode && (
+        <>
+          <div className="lib-filter-row">
+            <select
+              className="lib-filter-select"
+              value={selectedLibraryId ?? ''}
+              onChange={(e) => onSelectLibrary(e.target.value || null)}
+              aria-label={lib.allItems}
+            >
+              <option value="">{lib.allItems}</option>
+              {libraries.map((library) => (
+                <option key={library.id} value={library.id}>
+                  {library.icon ? `${library.icon} ` : ''}{library.name}
+                </option>
+              ))}
+              {showCloudLibraries && cloudFolders.map((folder) => (
+                <option key={`cloud-${folder.id}`} value={`cloud:${folder.id}`}>
+                  {folder.name}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="lib-filter-icon" onClick={openCreate} title={lib.newLibrary}>
+              <Plus size={14} />
+            </button>
+            <button
+              type="button"
+              className={`lib-filter-icon${manageOpen ? ' on' : ''}`}
+              onClick={() => setManageOpen((open) => !open)}
+              title={lib.editLibrary}
+              aria-pressed={manageOpen}
+            >
+              <Pencil size={14} />
+            </button>
+          </div>
+          {showTagFilter && tags.length > 0 && (
+            <div className="lib-chips">
+              {tags.map((tag) => (
+                <button
+                  key={tag.id}
+                  type="button"
+                  className={`lib-chip${isTagActive(tag.id) ? ' on' : ''}`}
+                  onClick={() => onToggleTag?.(tag.id)}
+                >
+                  {tag.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {showTree && (
+      <>
       {/* All items entry */}
       <div
         className={`lib-item lib-all ${isActive(null) ? 'active' : ''}`}
@@ -322,6 +381,8 @@ export default function LibrarySidebar({
           })}
         </>
       )}
+      </>
+      )}
 
       {/* Create form inline */}
       {showCreate && (
@@ -342,7 +403,7 @@ export default function LibrarySidebar({
       )}
 
       {/* Add library button */}
-      {!showCreate && !editingId && (
+      {!showCreate && !editingId && showTree && (
         <button className="lib-add-btn" onClick={openCreate}>
           <Plus size={13} />
           <span>{lib.newLibrary}</span>
@@ -359,6 +420,74 @@ export default function LibrarySidebar({
           min-width: 0;
           max-width: 100%;
           overflow-x: hidden;
+        }
+
+        .lib-sidebar.lib-filter {
+          gap: 8px;
+          padding: 0 12px 8px;
+        }
+
+        .lib-filter-row {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        }
+
+        .lib-filter-select {
+          flex: 1;
+          min-width: 0;
+          height: 32px;
+          border-radius: 8px;
+          border: 1px solid var(--border-color);
+          background: var(--bg-app);
+          color: var(--text-primary);
+          font-size: 12px;
+          padding: 0 8px;
+        }
+
+        .lib-filter-icon {
+          width: 32px;
+          height: 32px;
+          flex-shrink: 0;
+          border-radius: 8px;
+          border: 1px solid var(--border-color);
+          background: transparent;
+          color: var(--text-secondary);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          padding: 0;
+        }
+
+        .lib-filter-icon.on,
+        .lib-filter-icon:hover {
+          color: var(--text-primary);
+          border-color: var(--accent-color);
+        }
+
+        .lib-chips {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          max-height: 72px;
+          overflow: auto;
+        }
+
+        .lib-chip {
+          border: 1px solid var(--border-color);
+          background: transparent;
+          color: var(--text-secondary);
+          border-radius: 999px;
+          font-size: 11px;
+          padding: 3px 8px;
+          cursor: pointer;
+        }
+
+        .lib-chip.on {
+          border-color: var(--accent-color);
+          color: var(--text-primary);
+          background: var(--accent-muted);
         }
 
         .lib-item {

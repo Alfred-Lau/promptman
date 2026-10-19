@@ -8,6 +8,22 @@
    Theme System - Dark Mode (Default)
    =================================== */
 :root {
+  /* Pastel mesh wash. Light theme paints this once on the window. */
+  --wash-blush: #f9e3e9;
+  --wash-lavender: #f6effd;
+  --wash-field: #fcfefd;
+  --wash-bottom: #f9effa;
+  --wash-edge: #fcf1f7;
+  --mesh-wash:
+    radial-gradient(120% 80% at 0% 0%, var(--wash-blush) 0%, transparent 55%),
+    radial-gradient(90% 70% at 100% 0%, var(--wash-lavender) 0%, transparent 50%),
+    radial-gradient(80% 60% at 100% 100%, var(--wash-edge) 0%, transparent 55%),
+    radial-gradient(70% 50% at 40% 100%, var(--wash-bottom) 0%, transparent 60%),
+    var(--wash-field);
+  --app-shell-background: #0f0f12;
+  --nav-active-bg: #6366f1;
+  --nav-active-fg: #ffffff;
+
   /* Modern Dark Palette */
   --bg-app: #0f0f12;
   --bg-sidebar: rgba(18, 18, 24, 0.85);
@@ -112,23 +128,26 @@
    =================================== */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --bg-app: #f8f9fc;
-    --bg-sidebar: rgba(255, 255, 255, 0.85);
-    --bg-content: #f8f9fc;
-    --bg-item-hover: rgba(0, 0, 0, 0.03);
-    --bg-item-active: rgba(99, 102, 241, 0.06);
-    --bg-header: rgba(255, 255, 255, 0.9);
-    --bg-card: rgba(255, 255, 255, 0.7);
-    --bg-elevated: rgba(255, 255, 255, 0.9);
-    --bg-glass: rgba(255, 255, 255, 0.5);
+    --app-shell-background: var(--mesh-wash);
+    --nav-active-bg: #ececf1;
+    --nav-active-fg: #3a3a3c;
+    --bg-app: rgba(252, 254, 253, 0.4);
+    --bg-sidebar: #f5f6f8;
+    --bg-content: transparent;
+    --bg-item-hover: rgba(60, 60, 67, 0.04);
+    --bg-item-active: #ececf1;
+    --bg-header: rgba(255, 255, 255, 0.8);
+    --bg-card: rgba(255, 255, 255, 0.72);
+    --bg-elevated: rgba(255, 255, 255, 0.88);
+    --bg-glass: rgba(255, 255, 255, 0.72);
 
-    --border-color: rgba(0, 0, 0, 0.06);
-    --border-light: rgba(0, 0, 0, 0.04);
+    --border-color: rgba(60, 60, 67, 0.08);
+    --border-light: rgba(60, 60, 67, 0.05);
     --border-focus: rgba(99, 102, 241, 0.5);
 
-    --text-primary: #1a1a2e;
-    --text-secondary: rgba(0, 0, 0, 0.45);
-    --text-tertiary: rgba(0, 0, 0, 0.3);
+    --text-primary: #3a3a3c;
+    --text-secondary: #8e8e93;
+    --text-tertiary: rgba(58, 58, 60, 0.45);
     --text-inverse: #ffffff;
 
     --accent-color: #6366f1;
@@ -150,10 +169,10 @@
     --selection-bg: rgba(99, 102, 241, 0.2);
 
     /* Shadows */
-    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
-    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.04);
-    --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.1), 0 4px 12px rgba(0, 0, 0, 0.06);
-    --shadow-glow: 0 0 20px rgba(99, 102, 241, 0.08);
+    --shadow-sm: 0 1px 1px rgba(60, 60, 67, 0.06);
+    --shadow-md: 0 1px 2px rgba(60, 60, 67, 0.06);
+    --shadow-lg: 0 1px 2px rgba(60, 60, 67, 0.08);
+    --shadow-glow: none;
 
     /* Badge colors */
     --badge-current-bg: rgba(5, 150, 105, 0.08);
@@ -256,21 +275,24 @@
    手动设置浅色主题（覆盖系统偏好）
    =================================== */
 [data-theme="light"] {
-  --bg-app: #f8f9fc;
-  --bg-sidebar: rgba(255, 255, 255, 0.85);
-  --bg-content: #f8f9fc;
-  --bg-item-hover: rgba(0, 0, 0, 0.03);
-  --bg-item-active: rgba(99, 102, 241, 0.06);
-  --bg-header: rgba(255, 255, 255, 0.9);
-  --bg-card: rgba(255, 255, 255, 0.7);
-  --bg-elevated: rgba(255, 255, 255, 0.9);
-  --bg-glass: rgba(255, 255, 255, 0.5);
-  --border-color: rgba(0, 0, 0, 0.06);
-  --border-light: rgba(0, 0, 0, 0.04);
+  --app-shell-background: var(--mesh-wash);
+  --nav-active-bg: #ececf1;
+  --nav-active-fg: #3a3a3c;
+  --bg-app: rgba(252, 254, 253, 0.4);
+  --bg-sidebar: #f5f6f8;
+  --bg-content: transparent;
+  --bg-item-hover: rgba(60, 60, 67, 0.04);
+  --bg-item-active: #ececf1;
+  --bg-header: rgba(255, 255, 255, 0.8);
+  --bg-card: rgba(255, 255, 255, 0.72);
+  --bg-elevated: rgba(255, 255, 255, 0.88);
+  --bg-glass: rgba(255, 255, 255, 0.72);
+  --border-color: rgba(60, 60, 67, 0.08);
+  --border-light: rgba(60, 60, 67, 0.05);
   --border-focus: rgba(99, 102, 241, 0.5);
-  --text-primary: #1a1a2e;
-  --text-secondary: rgba(0, 0, 0, 0.45);
-  --text-tertiary: rgba(0, 0, 0, 0.3);
+  --text-primary: #3a3a3c;
+  --text-secondary: #8e8e93;
+  --text-tertiary: rgba(58, 58, 60, 0.45);
   --text-inverse: #ffffff;
   --accent-color: #6366f1;
   --accent-hover: #4f46e5;
@@ -284,10 +306,10 @@
   --scrollbar-thumb: rgba(0, 0, 0, 0.1);
   --scrollbar-thumb-hover: rgba(0, 0, 0, 0.18);
   --selection-bg: rgba(99, 102, 241, 0.2);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.04);
-  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.1), 0 4px 12px rgba(0, 0, 0, 0.06);
-  --shadow-glow: 0 0 20px rgba(99, 102, 241, 0.08);
+  --shadow-sm: 0 1px 1px rgba(60, 60, 67, 0.06);
+  --shadow-md: 0 1px 2px rgba(60, 60, 67, 0.06);
+  --shadow-lg: 0 1px 2px rgba(60, 60, 67, 0.08);
+  --shadow-glow: none;
   --badge-current-bg: rgba(5, 150, 105, 0.08);
   --badge-current-color: #059669;
   --badge-current-border: rgba(5, 150, 105, 0.2);
@@ -333,21 +355,64 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   color: var(--text-primary);
-  background: var(--bg-app);
+  background: var(--app-shell-background);
+  -webkit-app-region: drag;
   font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
   text-rendering: optimizeLegibility;
   letter-spacing: -0.01em;
 }
 
-/* Titlebar drag region */
-.sidebar-header {
-  -webkit-app-region: drag;
-  cursor: default;
+/* Window drag: the shell moves the window. Controls and scrollports stay usable. */
+button,
+a,
+input,
+textarea,
+select,
+option,
+label,
+summary,
+[role="button"],
+[role="link"],
+[role="tab"],
+[role="menuitem"],
+[role="option"],
+[role="checkbox"],
+[role="switch"],
+[role="radio"],
+[role="slider"],
+[role="textbox"],
+[role="combobox"],
+[role="listbox"],
+[role="menu"],
+[contenteditable="true"],
+iframe,
+video,
+audio,
+canvas,
+.app-no-drag,
+.detail-body,
+.section-list,
+.section-filters,
+.content-padded,
+.ov-root,
+.sidebar-list,
+.sidebar-items,
+.agent-list,
+.agent-detail-body,
+.settings-content,
+.settings-nav,
+.lib-chips,
+.sl-root {
+  -webkit-app-region: no-drag;
 }
 
-.sidebar-header button,
-.sidebar-header a,
-.sidebar-header input {
+.email-empty-detail,
+.empty-state {
+  -webkit-app-region: drag;
+}
+
+.email-empty-detail :is(button, a, input, textarea, select),
+.empty-state :is(button, a, input, textarea, select) {
   -webkit-app-region: no-drag;
 }
 
@@ -491,4 +556,43 @@ a {
 .prompt-guidance .guidance-field textarea {
   width: 100%;
   resize: vertical;
+}
+
+/* ===== Agent 品牌 icon 颜色（color 由这里统一控制，背景由各容器自行处理） ===== */
+.agent-ic-mono {
+  color: var(--text-primary);
+}
+
+.agent-ic-claude {
+  color: #d97757;
+}
+
+.agent-ic-gemini {
+  color: #8e75b2;
+}
+
+.agent-ic-trae {
+  color: #32f08c;
+}
+
+.agent-ic-kiro {
+  color: #a78bfa;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .agent-ic-trae {
+    color: #059669;
+  }
+
+  :root:not([data-theme="dark"]) .agent-ic-kiro {
+    color: #7c3aed;
+  }
+}
+
+[data-theme="light"] .agent-ic-trae {
+  color: #059669;
+}
+
+[data-theme="light"] .agent-ic-kiro {
+  color: #7c3aed;
 }

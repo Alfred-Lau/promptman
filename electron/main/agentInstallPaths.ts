@@ -10,6 +10,18 @@ import { existsSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
 
+export interface AgentConfigFileDefinition {
+  /** 展示名，通常就是文件名 */
+  label: string
+  /** 相对 Agent 主目录的路径 */
+  relativePath: string
+}
+
+export interface AgentConfigFileInfo extends AgentConfigFileDefinition {
+  absolutePath: string
+  exists: boolean
+}
+
 export interface InstallableAgentDefinition {
   /** 稳定 ID，供前端选择使用 */
   id: string
@@ -19,6 +31,8 @@ export interface InstallableAgentDefinition {
   parent: string
   /** skills 子目录名，默认 "skills" */
   skillsSubdir: string
+  /** 只读探测的已知配置文件 */
+  configFiles?: readonly AgentConfigFileDefinition[]
 }
 
 export interface InstallableAgentInfo extends InstallableAgentDefinition {
@@ -30,23 +44,88 @@ export interface InstallableAgentInfo extends InstallableAgentDefinition {
   installed: boolean
   /** skills 目录是否已存在（不存在会在写入时自动创建） */
   skillsDirExists: boolean
+  /** 已知配置文件及是否存在 */
+  configFiles: AgentConfigFileInfo[]
 }
 
 /**
  * 已知 Agent 清单。顺序即前端展示顺序。
  */
 export const INSTALLABLE_AGENT_DEFINITIONS: readonly InstallableAgentDefinition[] = [
-  { id: 'claude', name: 'Claude Code', parent: '~/.claude', skillsSubdir: 'skills' },
-  { id: 'cursor', name: 'Cursor', parent: '~/.cursor', skillsSubdir: 'skills' },
-  { id: 'codex', name: 'Codex', parent: '~/.codex', skillsSubdir: 'skills' },
+  {
+    id: 'claude',
+    name: 'Claude Code',
+    parent: '~/.claude',
+    skillsSubdir: 'skills',
+    configFiles: [
+      { label: 'CLAUDE.md', relativePath: 'CLAUDE.md' },
+      { label: 'settings.json', relativePath: 'settings.json' },
+    ],
+  },
+  {
+    id: 'cursor',
+    name: 'Cursor',
+    parent: '~/.cursor',
+    skillsSubdir: 'skills',
+    configFiles: [
+      { label: 'mcp.json', relativePath: 'mcp.json' },
+      { label: 'argv.json', relativePath: 'argv.json' },
+    ],
+  },
+  {
+    id: 'codex',
+    name: 'Codex',
+    parent: '~/.codex',
+    skillsSubdir: 'skills',
+    configFiles: [{ label: 'config.toml', relativePath: 'config.toml' }],
+  },
   { id: 'copilot', name: 'GitHub Copilot', parent: '~/.copilot', skillsSubdir: 'skills' },
-  { id: 'windsurf', name: 'Windsurf', parent: '~/.codeium/windsurf', skillsSubdir: 'skills' },
-  { id: 'gemini', name: 'Gemini CLI', parent: '~/.gemini', skillsSubdir: 'skills' },
+  {
+    id: 'windsurf',
+    name: 'Windsurf',
+    parent: '~/.codeium/windsurf',
+    skillsSubdir: 'skills',
+    configFiles: [{ label: 'mcp.json', relativePath: 'mcp.json' }],
+  },
+  {
+    id: 'gemini',
+    name: 'Gemini CLI',
+    parent: '~/.gemini',
+    skillsSubdir: 'skills',
+    configFiles: [{ label: 'settings.json', relativePath: 'settings.json' }],
+  },
   { id: 'kiro', name: 'Kiro', parent: '~/.kiro', skillsSubdir: 'skills' },
   { id: 'trae', name: 'Trae', parent: '~/.trae', skillsSubdir: 'skills' },
-  { id: 'opencode', name: 'OpenCode', parent: '~/.config/opencode', skillsSubdir: 'skills' },
+  {
+    id: 'opencode',
+    name: 'OpenCode',
+    parent: '~/.config/opencode',
+    skillsSubdir: 'skills',
+    configFiles: [{ label: 'opencode.json', relativePath: 'opencode.json' }],
+  },
   { id: 'devin', name: 'Devin', parent: '~/.devin', skillsSubdir: 'skills' },
 ] as const
+
+function describeAgent(def: InstallableAgentDefinition): InstallableAgentInfo {
+  const parentPath = expandUserPath(def.parent)
+  const skillsPath = join(parentPath, def.skillsSubdir)
+  const configFiles = (def.configFiles ?? []).map((file) => {
+    const absolutePath = join(parentPath, file.relativePath)
+    return {
+      ...file,
+      absolutePath,
+      exists: existsSync(absolutePath),
+    }
+  })
+  return {
+    ...def,
+    configFiles,
+    parentPath,
+    skillsPath,
+    installed: existsSync(parentPath),
+    skillsDirExists: existsSync(skillsPath),
+  }
+}
 
 function expandUserPath(p: string): string {
   if (p.startsWith('~/')) return join(homedir(), p.slice(2))
@@ -58,17 +137,7 @@ function expandUserPath(p: string): string {
  * 返回所有已知 Agent 的安装信息（包含是否已安装的判定）
  */
 export function listInstallableAgents(): InstallableAgentInfo[] {
-  return INSTALLABLE_AGENT_DEFINITIONS.map((def) => {
-    const parentPath = expandUserPath(def.parent)
-    const skillsPath = join(parentPath, def.skillsSubdir)
-    return {
-      ...def,
-      parentPath,
-      skillsPath,
-      installed: existsSync(parentPath),
-      skillsDirExists: existsSync(skillsPath),
-    }
-  })
+  return INSTALLABLE_AGENT_DEFINITIONS.map((def) => describeAgent(def))
 }
 
 /**
@@ -77,13 +146,5 @@ export function listInstallableAgents(): InstallableAgentInfo[] {
 export function getInstallableAgent(agentId: string): InstallableAgentInfo | null {
   const def = INSTALLABLE_AGENT_DEFINITIONS.find((d) => d.id === agentId)
   if (!def) return null
-  const parentPath = expandUserPath(def.parent)
-  const skillsPath = join(parentPath, def.skillsSubdir)
-  return {
-    ...def,
-    parentPath,
-    skillsPath,
-    installed: existsSync(parentPath),
-    skillsDirExists: existsSync(skillsPath),
-  }
+  return describeAgent(def)
 }

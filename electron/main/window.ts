@@ -85,6 +85,9 @@ function startNextServer(): Promise<void> {
       cwd: serverDir,
       env: {
         ...process.env,
+        // 安全修复：Next standalone server.js 默认监听 0.0.0.0（process.env.HOSTNAME || '0.0.0.0'），
+        // 会把内嵌 UI 服务暴露到局域网；强制只绑定回环地址。
+        HOSTNAME: '127.0.0.1',
         PORT: String(activePort),
         NODE_ENV: 'production',
       },

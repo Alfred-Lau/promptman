@@ -134,7 +134,7 @@ export default function BootLoader() {
       className="pmb-root"
       role="status"
       aria-live="polite"
-      aria-label="正在启动"
+      aria-label="Starting"
     >
       <style>{BOOT_CSS}</style>
       <div className="pmb-grid" aria-hidden="true" />
@@ -146,7 +146,7 @@ export default function BootLoader() {
             Prompt<span className="pmb-accent">Man</span>
           </div>
           <div className="pmb-status">
-            <span>正在启动…</span>
+            <span>Starting…</span>
             <span className="pmb-dots" aria-hidden="true">
               <span className="pmb-dot" />
               <span className="pmb-dot" />

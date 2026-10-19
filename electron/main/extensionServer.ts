@@ -30,6 +30,7 @@ import type {
   UpdateAgentSkillInput,
   UpdatePromptInput,
 } from './sqlitedb/types'
+import { polishPrompt } from './aiPolish'
 
 const DEFAULT_PORT = 38472
 
@@ -189,7 +190,10 @@ function pickOptionalLibraryId(body: Record<string, unknown>): string | null | u
 
 function parseUpdatePromptBody(body: Record<string, unknown>): UpdatePromptInput & { isCurrentVersion?: boolean } {
   const input: UpdatePromptInput & { isCurrentVersion?: boolean } = {}
+  // The extension's local API contract uses `name`; accept `title` as an alias
+  // for clients that use the database field name directly.
   if (typeof body.title === 'string') input.title = body.title
+  else if (typeof body.name === 'string') input.title = body.name
   if (typeof body.content === 'string') input.content = body.content
   if (typeof body.description === 'string') input.description = body.description
   if (typeof body.category === 'string') input.category = body.category
@@ -209,9 +213,10 @@ async function handlePostPrompts(body: Record<string, unknown>): Promise<
   if (!content) {
     return { success: false, error: '缺少 content' }
   }
+  const titleValue = typeof body.title === 'string' ? body.title : body.name
   const title =
-    typeof body.title === 'string' && body.title.trim()
-      ? body.title.trim()
+    typeof titleValue === 'string' && titleValue.trim()
+      ? titleValue.trim()
       : content.length > 50
         ? `${content.slice(0, 50)}…`
         : content
@@ -455,6 +460,28 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     if (req.method === 'POST' && pathname === '/api/skills') {
       const body = await readJsonBody(req)
       const out = await handlePostSkills(body)
+      if (out.success) sendJson(res, headers, 200, out)
+      else sendError(res, headers, 400, out.error)
+      return
+    }
+
+    // POST /api/ai/polish —— 扩展「保存抽屉」的 AI 优化（复用桌面端已配置的 AI 设置）
+    if (req.method === 'POST' && pathname === '/api/ai/polish') {
+      const body = await readJsonBody(req)
+      const content = typeof body?.content === 'string' ? body.content : ''
+      if (!content.trim()) {
+        sendError(res, headers, 400, 'content required')
+        return
+      }
+      const out = await polishPrompt({
+        content,
+        title: typeof body?.title === 'string' && body.title ? body.title : undefined,
+        description: typeof body?.description === 'string' && body.description ? body.description : undefined,
+        tags: Array.isArray(body?.tags)
+          ? body.tags.filter((t: unknown): t is string => typeof t === 'string')
+          : undefined,
+        category: typeof body?.category === 'string' && body.category ? body.category : undefined,
+      })
       if (out.success) sendJson(res, headers, 200, out)
       else sendError(res, headers, 400, out.error)
       return

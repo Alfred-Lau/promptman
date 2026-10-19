@@ -28,7 +28,7 @@ const isMac = process.platform === 'darwin'
  */
 async function buildMenuTemplate(): Promise<MenuItemConstructorOptions[]> {
   const settings = await store.getSettings()
-  const lang = (settings.language === 'en' ? 'en' : 'zh') as 'zh' | 'en'
+  const lang = (settings.language === 'zh' ? 'zh' : 'en') as 'zh' | 'en'
   const m = menuMessages[lang]
   const template: MenuItemConstructorOptions[] = []
 
