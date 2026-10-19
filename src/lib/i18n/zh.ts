@@ -795,6 +795,33 @@ export interface Messages {
     desktopOnly: string;
     emptySelect: string;
     pathLabel: string;
+    rules: string;
+    gateway: string;
+    readOnly: string;
+    edit: string;
+    viewingContent: string;
+    backedUp: string;
+    revert: string;
+    saveConfig: string;
+    savingConfig: string;
+    configSaved: string;
+    cancelEdit: string;
+    editScope: string;
+    readFailed: string;
+    masked: string;
+    conflictTitle: string;
+    conflictBody: (n: string) => string;
+    overwrite: string;
+    keepExternal: string;
+    conflicts: (n: number) => string;
+    rulesHint: string;
+    rulesManaged: string;
+    noRules: string;
+    gatewayHint: string;
+    gatewayNotReady: string;
+    usageEmpty: string;
+    distribute: string;
+    distributeHint: string;
   };
 }
 
@@ -1674,5 +1701,32 @@ export const zh: Messages = {
     desktopOnly: "在桌面应用中查看本机 Agent",
     emptySelect: "选择左侧的 Agent",
     pathLabel: "主目录",
+    rules: "规则",
+    gateway: "网关",
+    readOnly: "只读",
+    edit: "编辑",
+    viewingContent: "正在查看内容",
+    backedUp: "已备份原文件",
+    revert: "还原",
+    saveConfig: "保存",
+    savingConfig: "保存中…",
+    configSaved: "已保存并备份原文件",
+    cancelEdit: "取消",
+    editScope: "编辑将先备份原文件，可随时还原",
+    readFailed: "读取失败",
+    masked: "敏感值已脱敏",
+    conflictTitle: "检测到同名技能",
+    conflictBody: (n: string) => `目录 ${n} 已存在。覆盖前会自动备份原目录，或保留外部版本。`,
+    overwrite: "覆盖（先备份）",
+    keepExternal: "保留外部",
+    conflicts: (n: number) => `${n} 个冲突`,
+    rulesHint: "规则文件（CLAUDE.md 等）将在此统一管理：草稿编辑、版本快照、AI 优化（后续批次）",
+    rulesManaged: "已登记规则文件",
+    noRules: "未为这个 Agent 登记规则文件",
+    gatewayHint: "本地网关接入后，这里展示该 Agent 的用量、折算成本与接入状态（首页同步展示消费）",
+    gatewayNotReady: "未接入本地网关",
+    usageEmpty: "暂无用量数据",
+    distribute: "分发",
+    distributeHint: "分发对账（应用变更 / 重新分发 / 卸载 + 基线）将在下一批落地",
   },
 };

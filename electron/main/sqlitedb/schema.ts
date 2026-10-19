@@ -191,4 +191,23 @@ CREATE TABLE IF NOT EXISTS libraries (
   share_token         TEXT,
   share_enabled       INTEGER NOT NULL DEFAULT 0
 );
+
+-- ==================== agent_distribution 表（Skill 分发到 Agent 的安装基线）====================
+-- 记录每次把某个 skill 写入某个 Agent skills 目录的事实源信息，用于分发对账：
+-- 覆盖前备份、卸载识别、冲突检测、重新分发。
+CREATE TABLE IF NOT EXISTS agent_distribution (
+  id            TEXT PRIMARY KEY,          -- 分发记录 ID
+  agent_id      TEXT NOT NULL,             -- 目标 Agent（见 agentInstallPaths 的 id）
+  skill_id      TEXT NOT NULL DEFAULT '',  -- 库内 skill 的 skill_id（非库来源可为空）
+  folder_name   TEXT NOT NULL,             -- 写入的目录名
+  skill_dir     TEXT NOT NULL,             -- 写入的绝对路径
+  status        TEXT NOT NULL DEFAULT 'applied', -- applied / conflicted / removed / reverted
+  source_ref    TEXT NOT NULL DEFAULT '',  -- 来源（如库 skillId、远程 commit Sha）
+  backup_dir    TEXT,                      -- 覆盖前备份目录（存在覆盖行为时记录）
+  installed_at  TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  removed_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_agent_distribution_agent ON agent_distribution(agent_id, folder_name);
+CREATE INDEX IF NOT EXISTS idx_agent_distribution_skill ON agent_distribution(skill_id);
 `;

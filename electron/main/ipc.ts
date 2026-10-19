@@ -1,5 +1,5 @@
 import { ipcMain, BrowserWindow, dialog, app, shell, Notification } from "electron";
-import { mkdir, writeFile, rm, readFile } from "fs/promises";
+import { mkdir, writeFile, rm, readFile, cp, readdir } from "fs/promises";
 import { existsSync } from "fs";
 import { join } from "path";
 import { appendIPCApiLog } from "./appErrorLog";
@@ -32,6 +32,13 @@ import {
   listInstallableAgents,
   getInstallableAgent,
 } from "./agentInstallPaths";
+import {
+  readConfigFile,
+  backupWriteConfig,
+  revertConfig,
+  recordDistribution,
+  listDistributions,
+} from "./agentFileOps";
 import {
   importZipToPackageDir,
   importFolderToPackageDir,
@@ -1388,6 +1395,7 @@ export function setupIPC(): void {
         folderName: string;
         files: Array<{ filename: string; content: string }>;
         skillId?: string;
+        force?: boolean;
       },
     ) => {
       try {
@@ -1401,14 +1409,99 @@ export function setupIPC(): void {
         await mkdir(agent.skillsPath, { recursive: true });
 
         const skillDir = join(agent.skillsPath, folderName);
+
+        // 分发对账：目录已存在 → 冲突。未 force 则先返回冲突现场，让前端确认，不静默覆盖
+        let backupDir: string | null = null
+        if (existsSync(skillDir)) {
+          let existing: string[] = []
+          try { existing = await readdir(skillDir) } catch { existing = [] }
+          if (!args.force) {
+            return { success: true, conflicted: true, data: { skillDir, existing } }
+          }
+          // 覆盖：先整目录备份到 <skillDir>.pmbak-<ts>
+          const ts = new Date().toISOString().replace(/[:.]/g, "-")
+          backupDir = `${skillDir}.pmbak-${ts}`
+          await rm(backupDir, { recursive: true, force: true })
+          await cp(skillDir, backupDir, { recursive: true })
+        }
+
         await writeSkillTo(skillDir, files, skillId);
 
-        return { success: true, data: skillDir };
+        // 落分发基线
+        await recordDistribution({
+          agentId,
+          skillId: skillId ?? "",
+          folderName,
+          skillDir,
+          status: "applied",
+          sourceRef: skillId ?? "",
+          backupDir,
+        });
+
+        return { success: true, conflicted: false, data: skillDir, backupDir };
       } catch (error) {
         return {
           success: false,
           error: error instanceof Error ? error.message : "未知错误",
         };
+      }
+    },
+  );
+
+  // ==================== Agent 文件操作（配置内容化 + 受控写入） ====================
+
+  // 读取配置文件内容（存在性之外的真实内容，供配置页查看/编辑）
+  ipcMain.handle(
+    "agent:readConfigFile",
+    async (_event, args: { absolutePath: string }) => {
+      try {
+        if (!args?.absolutePath) return { success: false, error: "缺少路径" };
+        const data = await readConfigFile(args.absolutePath);
+        return { success: true, data };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "读取失败" };
+      }
+    },
+  );
+
+  // 受控写入：先备份原文件再写新内容，返回备份路径
+  ipcMain.handle(
+    "agent:backupWriteConfig",
+    async (_event, args: { absolutePath: string; content: string }) => {
+      try {
+        if (!args?.absolutePath) return { success: false, error: "缺少路径" };
+        const result = await backupWriteConfig(args.absolutePath, args.content);
+        return { success: true, data: result };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "写入失败" };
+      }
+    },
+  );
+
+  // 还原：用备份文件覆盖目标
+  ipcMain.handle(
+    "agent:revertConfig",
+    async (_event, args: { backupPath: string; targetPath: string }) => {
+      try {
+        if (!args?.backupPath || !args?.targetPath) return { success: false, error: "缺少参数" };
+        const result = await revertConfig(args.backupPath, args.targetPath);
+        return { success: true, data: result };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "还原失败" };
+      }
+    },
+  );
+
+  // 分发基线查询（供技能 tab 的分发对账）
+  ipcMain.handle(
+    "skill:listDistributions",
+    async (_event, args: { agentId: string }) => {
+      try {
+        if (!args?.agentId) return { success: false, error: "缺少 agentId" };
+        const rows = listDistributions(args.agentId);
+        return { success: true, data: rows };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "查询失败" };
       }
     },
   );

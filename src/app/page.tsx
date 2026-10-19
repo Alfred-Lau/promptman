@@ -2788,7 +2788,11 @@ function AgentSkillView({
         files: payload.files,
         skillId: payload.skillId,
       });
-      setInstallSuccess(installedPath);
+      setInstallSuccess(
+        typeof installedPath === "string"
+          ? installedPath
+          : installedPath.skillDir
+      );
       setInstallOpen(false);
       setTimeout(() => setInstallSuccess(null), 4000);
     } catch (err) {

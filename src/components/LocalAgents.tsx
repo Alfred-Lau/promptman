@@ -1,16 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Copy, FolderOpen } from "lucide-react";
+import { Copy, FolderOpen, ShieldCheck, PencilLine } from "lucide-react";
 import AgentIcon, { agentIconColorClass, isKnownAgentIcon } from "@/components/AgentIcon";
 import { useLocale } from "@/lib/i18n";
-import { agentSkillAPI, type InstallableAgentInfo } from "@/lib/seekdb/api";
+import { agentSkillAPI, agentFileAPI, type InstallableAgentInfo, type ConfigFileContentResult } from "@/lib/seekdb/api";
 import type { AgentSkillMetadata } from "@/lib/seekdb/types";
 import { generateExportFiles, toSkillSlug } from "@/lib/agentSkillTemplates";
 
 type IndexedSkill = AgentSkillMetadata & { id: string };
 
-export type AgentDetailTab = "overview" | "skills" | "config";
+export type AgentDetailTab = "overview" | "skills" | "rules" | "config" | "gateway";
 
 function normalizePath(value: string): string {
   return value.replace(/\\/g, "/").replace(/\/$/, "");
@@ -197,6 +197,20 @@ export function AgentCards({
   );
 }
 
+/** 只读展示时的敏感值脱敏（仅在展示层，编辑态用真实内容） */
+function desensitize(text: string): string {
+  const keyRe =
+    /("?(?:api[_-]?key|token|secret|password|client[_-]?secret|auth[_-]?token|access[_-]?token|session[_-]?key|sk-[A-Za-z0-9_-]+)"?\s*[:=]\s*)(["']?)([^",}\s]\S*?)\2/gi;
+  return text.replace(keyRe, (_m, prefix: string, quote: string) => {
+    const masked = quote ? `${quote}••••••••••${quote}` : "••••••••••";
+    return `${prefix}${masked}`;
+  });
+}
+
+function isRulesFile(label: string): boolean {
+  return /\.md$/i.test(label) || /AGENTS|RULES/i.test(label);
+}
+
 export function AgentDetail({
   agent,
   skills,
@@ -215,15 +229,35 @@ export function AgentDetail({
   const { t } = useLocale();
   const copy = t.localAgents;
   const [copied, setCopied] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // 技能安装 / 分发对账
   const [pickerOpen, setPickerOpen] = useState(false);
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [installMessage, setInstallMessage] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmSkill, setConfirmSkill] = useState<IndexedSkill | null>(null);
+
+  // 配置 tab：内容化 + 受控编辑
+  const [cfgOpen, setCfgOpen] = useState<string | null>(null);
+  const [cfgData, setCfgData] = useState<ConfigFileContentResult | null>(null);
+  const [cfgLoading, setCfgLoading] = useState(false);
+  const [cfgEditing, setCfgEditing] = useState(false);
+  const [cfgDraft, setCfgDraft] = useState("");
+  const [cfgMsg, setCfgMsg] = useState<string | null>(null);
+  const [cfgBackup, setCfgBackup] = useState<string | null>(null);
 
   const owned = agent ? skills.filter((skill) => skillBelongsToAgent(skill.sourcePath, agent)) : [];
   const librarySkills = agent
     ? skills.filter((skill) => !skillBelongsToAgent(skill.sourcePath, agent))
     : [];
+  const rulesFiles = agent ? (agent.configFiles ?? []).filter((f) => isRulesFile(f.label)) : [];
+  const configFiles = agent ? (agent.configFiles ?? []) : [];
+
+  useEffect(() => {
+    // 切换 Agent 时重置配置 tab 状态
+    if (!agent) return;
+    setCfgOpen(null); setCfgData(null); setCfgEditing(false); setCfgMsg(null); setCfgBackup(null); setConfirmSkill(null);
+  }, [agent?.id]);
 
   const openPath = async (target: string) => {
     if (!window.electronAPI) return;
@@ -238,7 +272,7 @@ export function AgentDetail({
     window.setTimeout(() => setCopied(false), 1200);
   };
 
-  const installSkill = async (skill: IndexedSkill) => {
+  const installSkill = async (skill: IndexedSkill, force = false) => {
     if (!agent) return;
     setInstallingId(skill.id);
     setActionError(null);
@@ -252,18 +286,85 @@ export function AgentDetail({
         tags: skill.tags,
         category: skill.category,
       });
-      const written = await agentSkillAPI.installToAgent({
+      const result = await agentSkillAPI.installToAgent({
         agentId: agent.id,
         folderName,
         files,
         skillId: skill.skillId,
+        force,
       });
-      setInstallMessage(written);
+      if (result.conflicted) {
+        setConfirmSkill(skill);
+        return;
+      }
+      setConfirmSkill(null);
+      setInstallMessage(result.skillDir);
       onInstalled();
     } catch (error) {
       setActionError(error instanceof Error ? error.message : copy.installing);
     } finally {
       setInstallingId(null);
+    }
+  };
+
+  const openConfig = async (fp: string) => {
+    if (!fp) return;
+    setActionError(null);
+    setCfgLoading(true);
+    setCfgEditing(false);
+    try {
+      const data = await agentFileAPI.readConfigFile(fp);
+      setCfgData(data);
+      setCfgDraft(data.content);
+      setCfgOpen(fp);
+      setCfgMsg(null);
+      setCfgBackup(null);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : copy.readFailed);
+    } finally {
+      setCfgLoading(false);
+    }
+  };
+
+  const enterEdit = () => {
+    if (!cfgData) return;
+    setCfgDraft(cfgData.content);
+    setCfgEditing(true);
+    setCfgMsg(null);
+  };
+
+  const cancelEdit = () => {
+    setCfgEditing(false);
+    if (cfgData) setCfgDraft(cfgData.content);
+    setCfgMsg(null);
+  };
+
+  const saveConfig = async () => {
+    if (!cfgOpen) return;
+    setCfgMsg(copy.savingConfig);
+    try {
+      const result = await agentFileAPI.backupWriteConfig(cfgOpen, cfgDraft);
+      setCfgBackup(result.backupPath);
+      setCfgData((prev) => (prev ? { ...prev, content: cfgDraft } : prev));
+      setCfgEditing(false);
+      setCfgMsg(copy.configSaved);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : copy.saveConfig);
+    }
+  };
+
+  const revertConfig = async () => {
+    if (!cfgBackup || !cfgOpen) return;
+    setCfgMsg(copy.savingConfig);
+    try {
+      await agentFileAPI.revertConfig(cfgBackup, cfgOpen);
+      const data = await agentFileAPI.readConfigFile(cfgOpen);
+      setCfgData(data);
+      setCfgDraft(data.content);
+      setCfgEditing(false);
+      setCfgMsg(copy.revert);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : copy.revert);
     }
   };
 
@@ -274,9 +375,12 @@ export function AgentDetail({
   return (
     <div className="agent-detail">
       <header className="agent-detail-head">
-        <div>
+        <div className="agent-detail-title">
           <h2>{agent.name}</h2>
-          <p>{agent.installed ? copy.installed : copy.notInstalled}</p>
+          <p>
+            {agent.installed ? copy.installed : copy.notInstalled}
+            {agent.installed ? " · " : ""}{agent.installed ? copy.skillCount(owned.length) : ""}
+          </p>
         </div>
         <div className="agent-detail-actions">
           <button type="button" onClick={() => void copyPath(agent.parentPath)}>
@@ -289,99 +393,205 @@ export function AgentDetail({
           </button>
         </div>
       </header>
-      <div className="agent-tabs">
-        {(["overview", "skills", "config"] as const).map((item) => (
+      <div className="agent-tabs" role="tablist">
+        {(["overview", "skills", "rules", "config", "gateway"] as const).map((item) => (
           <button
             key={item}
             type="button"
+            role="tab"
+            aria-selected={tab === item}
             className={tab === item ? "active" : ""}
             onClick={() => onTab(item)}
           >
-            {item === "overview" ? copy.overview : item === "skills" ? copy.skills : copy.config}
+            {item === "overview" ? copy.overview
+              : item === "skills" ? copy.skills
+              : item === "rules" ? copy.rules
+              : item === "config" ? copy.config
+              : copy.gateway}
           </button>
         ))}
       </div>
       <div className="agent-detail-body">
         {actionError && <p className="agent-error">{actionError}</p>}
+
         {tab === "overview" && (
           <div className="agent-panel">
-            <p>{agent.installed ? copy.installedHint : copy.notInstalledHint}</p>
-            <dl>
-              <div>
-                <dt>{copy.pathLabel}</dt>
-                <dd>{agent.parentPath}</dd>
-              </div>
-              <div>
-                <dt>{copy.skillsDir}</dt>
-                <dd>{agent.skillsDirExists ? copy.present : copy.missing}</dd>
-              </div>
-              <div>
-                <dt>{copy.skills}</dt>
-                <dd>{copy.skillCount(owned.length)}</dd>
-              </div>
+            <p className="agent-muted">{agent.installed ? copy.installedHint : copy.notInstalledHint}</p>
+            <dl className="agent-summary">
+              <div><dt>{copy.pathLabel}</dt><dd>{agent.parentPath}</dd></div>
+              <div><dt>{copy.skillsDir}</dt><dd>{agent.skillsDirExists ? copy.present : copy.missing}</dd></div>
+              <div><dt>{copy.skills}</dt><dd>{copy.skillCount(owned.length)}</dd></div>
+              <div><dt>{copy.rules}</dt><dd>{rulesFiles.length}</dd></div>
+              <div><dt>{copy.gateway}</dt><dd>{copy.gatewayNotReady}</dd></div>
             </dl>
-            <button
-              type="button"
-              className="agent-primary"
-              disabled={!agent.installed}
-              onClick={() => setPickerOpen((open) => !open)}
-            >
-              {copy.installSkill}
-            </button>
+            <div className="agent-quick">
+              <button type="button" className="agent-primary" onClick={() => onTab("skills")}>
+                {copy.distribute}
+              </button>
+              <button type="button" className="agent-ghost" onClick={() => onTab("config")}>
+                {copy.config}
+              </button>
+              <button type="button" className="agent-ghost" disabled onClick={() => onTab("gateway")}>
+                {copy.gateway}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === "skills" && (
+          <div className="agent-panel">
+            <div className="dist-bar">
+              <span className="dist-note">{copy.skillCount(owned.length)}</span>
+              <span className="dist-hint">{copy.distributeHint}</span>
+            </div>
+            {owned.length === 0 ? (
+              <p className="agent-muted">{copy.noSkills}</p>
+            ) : (
+              <ul className="agent-files">
+                {owned.map((skill) => (
+                  <li key={skill.id}>
+                    <button type="button" className="agent-file-row" onClick={() => onOpenSkill(skill.id)}>
+                      <span className="agent-file-main"><strong>{skill.name}</strong><small>{skill.sourcePath}</small></span>
+                      <span className="agent-file-action">{copy.openSkill}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="agent-quick">
+              <button type="button" className="agent-primary" onClick={() => setPickerOpen((open) => !open)}>
+                {copy.installSkill}
+              </button>
+            </div>
             {pickerOpen && (
               <div className="agent-picker">
                 <p>{copy.installPick}</p>
-                {librarySkills.length === 0 && <p>{copy.noLibrarySkills}</p>}
+                {librarySkills.length === 0 && <p className="agent-muted">{copy.noLibrarySkills}</p>}
                 {librarySkills.map((skill) => (
                   <button key={skill.id} type="button" disabled={installingId === skill.id} onClick={() => void installSkill(skill)}>
                     {installingId === skill.id ? copy.installing : skill.name}
                   </button>
                 ))}
-                {installMessage && <p>{copy.installedTo} {installMessage}</p>}
+                {installMessage && <p className="agent-ok">{copy.installedTo} {installMessage}</p>}
+              </div>
+            )}
+            {confirmSkill && (
+              <div className="agent-confirm">
+                <strong>{copy.conflictTitle}</strong>
+                <p>{copy.conflictBody(toSkillSlug(confirmSkill.name) || confirmSkill.skillId)}</p>
+                <div className="agent-quick">
+                  <button type="button" className="agent-danger" onClick={() => void installSkill(confirmSkill, true)}>
+                    {copy.overwrite}
+                  </button>
+                  <button type="button" className="agent-ghost" onClick={() => setConfirmSkill(null)}>
+                    {copy.keepExternal}
+                  </button>
+                </div>
               </div>
             )}
           </div>
         )}
-        {tab === "skills" && (
+
+        {tab === "rules" && (
           <div className="agent-panel">
-            <p>{agent.skillsPath}</p>
-            {owned.length === 0 ? (
-              <p>{copy.noSkills}</p>
+            <p className="agent-muted">{copy.rulesHint}</p>
+            {rulesFiles.length === 0 ? (
+              <p className="agent-muted">{copy.noRules}</p>
             ) : (
-              <ul>
-                {owned.map((skill) => (
-                  <li key={skill.id}>
-                    <button type="button" onClick={() => onOpenSkill(skill.id)}>
-                      <strong>{skill.name}</strong>
-                      <span>{copy.openSkill}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <p className="agent-sub">{copy.rulesManaged}</p>
+                <ul className="agent-files">
+                  {rulesFiles.map((file) => (
+                    <li key={file.relativePath}>
+                      <div className="agent-file-row">
+                        <span className="agent-file-main">
+                          <strong>{file.label}</strong>
+                          <small>{file.exists ? file.absolutePath : `${copy.expected}: ${file.absolutePath}`}</small>
+                        </span>
+                        <span className="agent-file-action">
+                          {file.exists ? copy.present : copy.missing}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </div>
         )}
+
         {tab === "config" && (
-          <div className="agent-panel">
-            <p>{copy.configHint}</p>
-            {(agent.configFiles ?? []).length === 0 ? (
-              <p>{copy.noConfig}</p>
-            ) : (
-              <ul>
-                {(agent.configFiles ?? []).map((file) => (
-                  <li key={file.relativePath}>
-                    <div>
-                      <strong>{file.label}</strong>
-                      <span>{file.exists ? copy.present : copy.configMissing}</span>
-                      <small>{file.exists ? file.absolutePath : `${copy.expected}: ${file.absolutePath}`}</small>
+          <div className="agent-config">
+            <div className="cfg-list">
+              {configFiles.length === 0 ? (
+                <p className="agent-muted">{copy.noConfig}</p>
+              ) : (
+                configFiles.map((file) => (
+                  <button
+                    key={file.relativePath}
+                    type="button"
+                    className={`cfg-item${cfgOpen === file.absolutePath ? " active" : ""}`}
+                    disabled={!file.exists}
+                    onClick={() => void openConfig(file.absolutePath)}
+                  >
+                    <span className="cfg-item-main"><strong>{file.label}</strong><small>{file.exists ? copy.present : copy.missing}</small></span>
+                  </button>
+                ))
+              )}
+            </div>
+            <div className="cfg-view">
+              {!cfgOpen ? (
+                <p className="agent-muted">{copy.configHint}</p>
+              ) : cfgLoading ? (
+                <p className="agent-muted">…</p>
+              ) : cfgData ? (
+                <>
+                  <div className="cfg-toolbar">
+                    <span className="cfg-mounted">
+                      {cfgEditing ? (
+                        <span className="agent-ok"><span className="dot" />{copy.editScope}</span>
+                      ) : (
+                        <span className="agent-ok"><ShieldCheck size={12} />{copy.masked}</span>
+                      )}
+                    </span>
+                    <span className="cfg-msg">{cfgMsg || (cfgBackup ? copy.backedUp : "")}</span>
+                    <div className="agent-quick">
+                      {cfgEditing ? (
+                        <>
+                          <button type="button" className="agent-primary" onClick={() => void saveConfig()}>{copy.saveConfig}</button>
+                          <button type="button" className="agent-ghost" onClick={cancelEdit}>{copy.cancelEdit}</button>
+                        </>
+                      ) : (
+                        <>
+                          <button type="button" className="agent-ghost" onClick={enterEdit}><PencilLine size={12} />{copy.edit}</button>
+                          {cfgBackup && <button type="button" className="agent-ghost" onClick={() => void revertConfig()}>{copy.revert}</button>}
+                        </>
+                      )}
                     </div>
-                    <button type="button" disabled={!file.exists} onClick={() => void openPath(file.absolutePath)}>
-                      {copy.openFile}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+                  </div>
+                  {cfgEditing ? (
+                    <textarea
+                      className="cfg-editor"
+                      value={cfgDraft}
+                      spellCheck={false}
+                      onChange={(e) => setCfgDraft(e.target.value)}
+                    />
+                  ) : (
+                    <pre className="cfg-code">{desensitize(cfgData.content)}</pre>
+                  )}
+                  <p className="cfg-meta">{cfgData.absolutePath} · {cfgData.size} B · {copy.readFailed ? "" : cfgData.modifiedAt.slice(0, 19).replace("T", " ")}</p>
+                </>
+              ) : null}
+            </div>
+          </div>
+        )}
+
+        {tab === "gateway" && (
+          <div className="agent-panel">
+            <p className="agent-muted">{copy.gatewayHint}</p>
+            <dl className="agent-summary">
+              <div><dt>{copy.gatewayNotReady}</dt><dd>{copy.usageEmpty}</dd></div>
+            </dl>
           </div>
         )}
       </div>
@@ -406,12 +616,13 @@ export function AgentDetail({
           justify-content: space-between;
           padding: 18px 20px 8px;
         }
-        .agent-detail-head h2 { margin: 0; font-size: 20px; }
-        .agent-detail-head p, .agent-panel p, .agent-panel small, .agent-panel span {
+        .agent-detail-title { min-width: 0; }
+        .agent-detail-title h2 { margin: 0; font-size: 20px; }
+        .agent-detail-head p, .agent-muted, .agent-panel small, .agent-panel span, .agent-sub {
           color: var(--text-tertiary);
           font-size: 12px;
         }
-        .agent-detail-actions button, .agent-panel button, .agent-tabs button {
+        .agent-detail-actions button, .agent-tabs button, .agent-panel button, .cfg-list button {
           border: 1px solid var(--border-color);
           background: transparent;
           color: var(--text-primary);
@@ -424,7 +635,7 @@ export function AgentDetail({
           cursor: pointer;
           font-size: 12px;
         }
-        .agent-detail-actions button:disabled, .agent-panel button:disabled { opacity: 0.45; cursor: default; }
+        .agent-detail-actions button:disabled, .agent-panel button:disabled { opacity: 0.5; cursor: default; }
         .agent-tabs {
           padding: 0 12px;
           border-bottom: 1px solid var(--border-color);
@@ -441,20 +652,57 @@ export function AgentDetail({
           border-bottom-color: var(--accent-color);
         }
         .agent-detail-body { flex: 1; min-height: 0; overflow: auto; }
-        .agent-panel { padding: 16px 20px 28px; }
-        .agent-panel dl { margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
-        .agent-panel dt { font-size: 11px; color: var(--text-tertiary); }
-        .agent-panel dd { margin: 2px 0 0; font-size: 13px; word-break: break-all; }
+        .agent-panel { padding: 14px 20px 28px; }
+        .agent-summary { margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
+        .agent-summary dt { font-size: 11px; color: var(--text-tertiary); }
+        .agent-summary dd { margin: 2px 0 0; font-size: 13px; word-break: break-all; }
+        .agent-quick { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
         .agent-primary { background: var(--accent-color) !important; color: #fff !important; border-color: transparent !important; }
-        .agent-picker, .agent-panel ul { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-        .agent-panel ul { list-style: none; padding: 0; }
-        .agent-panel li, .agent-panel li button {
-          width: 100%;
-          justify-content: space-between;
-          text-align: left;
-        }
-        .agent-panel li { display: flex; gap: 8px; align-items: center; }
+        .agent-ghost { background: transparent !important; }
+        .agent-danger { background: var(--danger, #e11d48) !important; color: #fff !important; border-color: transparent !important; }
         .agent-error { color: var(--danger, #e11d48); }
+        .agent-ok { color: var(--text-tertiary); display: inline-flex; align-items: center; gap: 4px; }
+        .badge-gray { color: var(--text-tertiary); }
+        .dist-bar { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 8px; }
+        .dist-note { font-weight: 700; font-size: 13px; }
+        .dist-hint { color: var(--text-tertiary); font-size: 11px; }
+        .agent-picker { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+        .agent-files { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+        .agent-file-row {
+          width: 100%; justify-content: space-between; text-align: left; padding: 10px; height: auto !important;
+          display: flex; align-items: center; gap: 10px;
+        }
+        .agent-file-main { min-width: 0; display: flex; flex-direction: column; }
+        .agent-file-main strong { font-size: 13px; font-weight: 600; }
+        .agent-file-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+        .agent-file-action { color: var(--accent-color); font-size: 12px; flex-shrink: 0; }
+        .agent-confirm { margin-top: 12px; padding: 12px; border: 1px solid var(--danger, #e11d48); border-radius: 8px; }
+        .agent-confirm strong { font-size: 13px; }
+        .agent-confirm p { margin: 6px 0 0; font-size: 12px; color: var(--text-tertiary); }
+        .agent-sub { margin: 12px 0 6px; font-weight: 600; color: var(--text-secondary, inherit); }
+        .agent-config { flex: 1; min-height: 0; display: flex; height: 100%; }
+        .cfg-list { width: 220px; flex-shrink: 0; border-right: 1px solid var(--border-color); padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+        .cfg-item { width: 100%; justify-content: space-between; text-align: left; height: auto !important; padding: 8px 10px; }
+        .cfg-item.active { box-shadow: 0 0 0 1px var(--accent-color); }
+        .cfg-item-main { min-width: 0; display: flex; flex-direction: column; }
+        .cfg-item-main strong { font-size: 13px; }
+        .cfg-item-main small { color: var(--text-tertiary); font-size: 11px; }
+        .cfg-view { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px 16px; }
+        .cfg-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .cfg-mounted, .cfg-msg { font-size: 12px; color: var(--text-tertiary); display: inline-flex; align-items: center; gap: 4px; }
+        .cfg-msg { margin-left: auto; }
+        .cfg-toolbar .agent-quick { margin: 0 0 0 auto; }
+        .cfg-editor, .cfg-code {
+          flex: 1; min-height: 220px; margin-top: 10px; width: 100%;
+          font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+          font-size: 12px; line-height: 1.55; border-radius: 8px; padding: 12px;
+          box-sizing: border-box; overflow: auto;
+        }
+        .cfg-editor { background: var(--bg-item); color: var(--text-primary); border: 1px solid var(--border-color); resize: none; }
+        .cfg-code { background: var(--bg-item); color: var(--text-primary); margin-bottom: 8px; white-space: pre-wrap; word-break: break-word; }
+        .cfg-meta { color: var(--text-tertiary); font-size: 11px; }
+        .dot { width: 6px; height: 6px; border-radius: 50%; background: #4ade80; display: inline-block; }
+        .agent-detail-title h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       `}</style>
     </div>
   );

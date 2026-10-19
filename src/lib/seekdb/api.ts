@@ -842,6 +842,7 @@ export const agentSkillAPI = {
   /**
    * 将 Skill 安装到指定 Agent 的默认 skills 目录
    * 传 skillId 且该技能有多文件包时，安装完整目录树
+   * 目录冲突时不覆盖：返回 conflicted 现场，前端确认后带 force 重试（强制覆盖会先备份原目录并落分发基线）
    * @returns 最终写入的 skill 目录绝对路径
    */
   async installToAgent(args: {
@@ -849,11 +850,93 @@ export const agentSkillAPI = {
     folderName: string
     files: Array<{ filename: string; content: string }>
     skillId?: string
-  }): Promise<string> {
+    force?: boolean
+  }): Promise<{ skillDir: string; conflicted: boolean; existing?: string[]; backupDir?: string | null }> {
     checkElectron()
-    const result = await getElectronAPI().invoke('skill:installToAgent', args) as ApiResponse<string>
+    const result = await getElectronAPI().invoke(
+      'skill:installToAgent',
+      args,
+    ) as ApiResponse<string> & { conflicted?: boolean; backupDir?: string | null } & {
+      data?: { skillDir: string; existing?: string[] }
+    }
     if (!result.success) {
       throw new Error(result.error || '安装 Skill 失败')
+    }
+    if (result.conflicted) {
+      // 冲突：data 为 { skillDir, existing }
+      const ctx = result.data as { skillDir: string; existing?: string[] } | undefined
+      return { skillDir: ctx?.skillDir ?? '', conflicted: true, existing: ctx?.existing }
+    }
+    // 成功：data 为 skillDir 字符串；backupDir 在顶层
+    return { skillDir: (result.data as string) ?? '', conflicted: false, backupDir: result.backupDir ?? null }
+  },
+
+  /**
+   * 查询某 Agent 的分发基线（本次安装的历史记录，供分发对账）
+   */
+  async listDistributions(agentId: string): Promise<
+    Array<{
+      id: string
+      agentId: string
+      skillId: string
+      folderName: string
+      skillDir: string
+      status: string
+      sourceRef: string
+      backupDir: string | null
+      installedAt: string
+      updatedAt: string
+      removedAt: string | null
+    }>
+  > {
+    checkElectron()
+    const result = await getElectronAPI().invoke('skill:listDistributions', { agentId }) as ApiResponse<unknown>
+    if (!result.success) {
+      throw new Error(result.error || '查询分发基线失败')
+    }
+    return (result.data ?? []) as never
+  },
+}
+
+// ==================== Agent 文件操作 API（配置内容化 + 受控写入） ====================
+
+export interface ConfigFileContentResult {
+  absolutePath: string
+  content: string
+  size: number
+  modifiedAt: string
+  maxBytes: number
+  truncated: boolean
+}
+
+export interface ConfigWriteResult {
+  absolutePath: string
+  backupPath: string
+  reverted: boolean
+}
+
+export const agentFileAPI = {
+  async readConfigFile(absolutePath: string): Promise<ConfigFileContentResult> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('agent:readConfigFile', { absolutePath }) as ApiResponse<ConfigFileContentResult>
+    if (!result.success) {
+      throw new Error(result.error || '读取配置文件失败')
+    }
+    return result.data!
+  },
+  async backupWriteConfig(absolutePath: string, content: string): Promise<ConfigWriteResult> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('agent:backupWriteConfig', { absolutePath, content }) as ApiResponse<ConfigWriteResult>
+    if (!result.success) {
+      throw new Error(result.error || '写入配置文件失败')
+    }
+    return result.data!
+  },
+  async revertConfig(backupPath: string, targetPath: string): Promise<ConfigWriteResult> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('agent:revertConfig', { backupPath, targetPath }) as ApiResponse<ConfigWriteResult>
+    if (!result.success) {
+      throw new Error(result.error || '还原配置文件失败')
     }
     return result.data!
   },
