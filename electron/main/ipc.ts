@@ -4,6 +4,7 @@ import { existsSync } from "fs";
 import { join } from "path";
 import { appendIPCApiLog } from "./appErrorLog";
 import { polishPrompt } from "./aiPolish";
+import { polishRulesFile } from "./aiPolish";
 import {
   getResolvedDataPaths,
   setDataRootMode,
@@ -38,6 +39,8 @@ import {
   revertConfig,
   recordDistribution,
   listDistributions,
+  listRuleFiles,
+  listConfigBackups,
 } from "./agentFileOps";
 import {
   importZipToPackageDir,
@@ -1502,6 +1505,56 @@ export function setupIPC(): void {
         return { success: true, data: rows };
       } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : "查询失败" };
+      }
+    },
+  );
+
+  // ==================== 规则文件管理（R4） ====================
+
+  // 候选规则文件列表（存在性 + 大小，供 Rules tab 左侧列表）
+  ipcMain.handle(
+    "agent:listRules",
+    async (_event, args: { agentId: string }) => {
+      try {
+        if (!args?.agentId) return { success: false, error: "缺少 agentId" };
+        const rules = await listRuleFiles(args.agentId);
+        return { success: true, data: rules };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "查询失败" };
+      }
+    },
+  );
+
+  // 某配置文件的历史备份列表（写入即快照，供版本恢复）
+  ipcMain.handle(
+    "agent:listConfigBackups",
+    async (_event, args: { absolutePath: string }) => {
+      try {
+        if (!args?.absolutePath) return { success: false, error: "缺少路径" };
+        const backups = await listConfigBackups(args.absolutePath);
+        return { success: true, data: backups };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "查询失败" };
+      }
+    },
+  );
+
+  // 规则文件 AI 优化：返回优化后的规则文本（不落盘，交给用户确认后写入）
+  ipcMain.handle(
+    "agent:polishRules",
+    async (
+      _event,
+      args: { content: string; agentName?: string }
+    ) => {
+      try {
+        if (!args?.content) return { success: false, error: "缺少内容" };
+        const result = await polishRulesFile({
+          content: args.content,
+          agentName: args.agentName ?? "",
+        });
+        return result;
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "优化失败" };
       }
     },
   );

@@ -817,6 +817,11 @@ export interface Messages {
     rulesHint: string;
     rulesManaged: string;
     noRules: string;
+    rulesDraft: string;
+    writeFile: string;
+    historyVersions: string;
+    aiPolish: string;
+    ruleSaved: string;
     gatewayHint: string;
     gatewayNotReady: string;
     usageEmpty: string;
@@ -1723,6 +1728,11 @@ export const zh: Messages = {
     rulesHint: "规则文件（CLAUDE.md 等）将在此统一管理：草稿编辑、版本快照、AI 优化（后续批次）",
     rulesManaged: "已登记规则文件",
     noRules: "未为这个 Agent 登记规则文件",
+    rulesDraft: "草稿（未写入）",
+    writeFile: "写入原文件",
+    historyVersions: "历史版本",
+    aiPolish: "AI 优化",
+    ruleSaved: "已写入，旧版本已备份",
     gatewayHint: "本地网关接入后，这里展示该 Agent 的用量、折算成本与接入状态（首页同步展示消费）",
     gatewayNotReady: "未接入本地网关",
     usageEmpty: "暂无用量数据",

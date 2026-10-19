@@ -942,6 +942,47 @@ export const agentFileAPI = {
   },
 }
 
+export interface RuleFileInfo {
+  label: string
+  absolutePath: string
+  exists: boolean
+  size: number
+}
+
+export interface ConfigBackup {
+  backupPath: string
+  fileName: string
+  size: number
+  createdAt: string
+}
+
+export const ruleFileAPI = {
+  async listRules(agentId: string): Promise<RuleFileInfo[]> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('agent:listRules', { agentId }) as ApiResponse<RuleFileInfo[]>
+    if (!result.success) {
+      throw new Error(result.error || '查询规则文件失败')
+    }
+    return result.data!
+  },
+  async listConfigBackups(absolutePath: string): Promise<ConfigBackup[]> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('agent:listConfigBackups', { absolutePath }) as ApiResponse<ConfigBackup[]>
+    if (!result.success) {
+      throw new Error(result.error || '查询备份失败')
+    }
+    return result.data!
+  },
+  async polishRules(content: string, agentName: string): Promise<string> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('agent:polishRules', { content, agentName }) as ApiResponse<string>
+    if (!result.success) {
+      throw new Error(result.error || '规则优化失败')
+    }
+    return result.data!
+  },
+}
+
 /**
  * 已知 AI Agent 的 Skill 安装信息（从主进程返回）
  */

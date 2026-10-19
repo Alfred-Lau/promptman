@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Copy, FolderOpen, ShieldCheck, PencilLine } from "lucide-react";
 import AgentIcon, { agentIconColorClass, isKnownAgentIcon } from "@/components/AgentIcon";
 import { useLocale } from "@/lib/i18n";
-import { agentSkillAPI, agentFileAPI, type InstallableAgentInfo, type ConfigFileContentResult } from "@/lib/seekdb/api";
+import { agentSkillAPI, agentFileAPI, ruleFileAPI, type InstallableAgentInfo, type ConfigFileContentResult, type RuleFileInfo, type ConfigBackup } from "@/lib/seekdb/api";
 import type { AgentSkillMetadata } from "@/lib/seekdb/types";
 import { generateExportFiles, toSkillSlug } from "@/lib/agentSkillTemplates";
 
@@ -246,6 +246,19 @@ export function AgentDetail({
   const [cfgMsg, setCfgMsg] = useState<string | null>(null);
   const [cfgBackup, setCfgBackup] = useState<string | null>(null);
 
+  // 规则 tab（R4）：草稿编辑器 + 版本快照 + AI 优化
+  const [ruleFiles, setRuleFiles] = useState<RuleFileInfo[]>([]);
+  const [ruleOpen, setRuleOpen] = useState<string | null>(null);
+  const [ruleData, setRuleData] = useState<ConfigFileContentResult | null>(null);
+  const [ruleDraft, setRuleDraft] = useState("");
+  const [ruleDirty, setRuleDirty] = useState(false);
+  const [ruleBackups, setRuleBackups] = useState<ConfigBackup[]>([]);
+  const [ruleLoading, setRuleLoading] = useState(false);
+  const [ruleSaving, setRuleSaving] = useState(false);
+  const [rulePolishing, setRulePolishing] = useState(false);
+  const [ruleMsg, setRuleMsg] = useState<string | null>(null);
+  const [ruleBackup, setRuleBackup] = useState<string | null>(null);
+
   const owned = agent ? skills.filter((skill) => skillBelongsToAgent(skill.sourcePath, agent)) : [];
   const librarySkills = agent
     ? skills.filter((skill) => !skillBelongsToAgent(skill.sourcePath, agent))
@@ -257,7 +270,92 @@ export function AgentDetail({
     // 切换 Agent 时重置配置 tab 状态
     if (!agent) return;
     setCfgOpen(null); setCfgData(null); setCfgEditing(false); setCfgMsg(null); setCfgBackup(null); setConfirmSkill(null);
+    setRuleOpen(null); setRuleData(null); setRuleDraft(""); setRuleDirty(false); setRuleBackups([]); setRuleMsg(null); setRuleBackup(null);
+    if (agent) {
+      void loadRuleList(agent.id);
+    }
   }, [agent?.id]);
+
+  const loadRuleList = async (agentId: string) => {
+    try {
+      const files = await ruleFileAPI.listRules(agentId);
+      setRuleFiles(files);
+    } catch {
+      setRuleFiles([]);
+    }
+  };
+
+  const openRule = async (abs: string) => {
+    setRuleOpen(abs);
+    setRuleLoading(true);
+    setRuleMsg(null); setRuleBackup(null);
+    try {
+      let data: ConfigFileContentResult;
+      try {
+        data = await agentFileAPI.readConfigFile(abs);
+      } catch (err) {
+        // 文件不存在：打开空白草稿用于新建
+        data = { absolutePath: abs, content: "", size: 0, modifiedAt: "", maxBytes: 0, truncated: false };
+      }
+      setRuleData(data);
+      setRuleDraft(data.content);
+      setRuleDirty(false);
+      const backups = await ruleFileAPI.listConfigBackups(abs);
+      setRuleBackups(backups);
+    } catch (e) {
+      setRuleMsg(e instanceof Error ? e.message : (copy.rulesHint || "读取失败"));
+    } finally {
+      setRuleLoading(false);
+    }
+  };
+
+  const saveRule = async () => {
+    if (!ruleOpen) return;
+    setRuleSaving(true); setRuleMsg(null);
+    try {
+      const res = await agentFileAPI.backupWriteConfig(ruleOpen, ruleDraft);
+      setRuleDirty(false);
+      setRuleBackup(res.backupPath);
+      setRuleMsg(null);
+      const backups = await ruleFileAPI.listConfigBackups(ruleOpen);
+      setRuleBackups(backups);
+      void loadRuleList(agent!.id);
+    } catch (e) {
+      setRuleMsg(e instanceof Error ? e.message : (copy.saveConfig || "写入失败"));
+    } finally {
+      setRuleSaving(false);
+    }
+  };
+
+  const restoreRule = async (bak: string) => {
+    if (!ruleOpen) return;
+    setRuleLoading(true); setRuleMsg(null);
+    try {
+      const res = await agentFileAPI.revertConfig(bak, ruleOpen);
+      const data = await agentFileAPI.readConfigFile(ruleOpen);
+      setRuleData(data); setRuleDraft(data.content); setRuleDirty(false);
+      setRuleBackup(res.backupPath);
+      void loadRuleList(agent!.id);
+    } catch (e) {
+      setRuleMsg(e instanceof Error ? e.message : (copy.rulesHint || "还原失败"));
+    } finally {
+      setRuleLoading(false);
+    }
+  };
+
+  const polishRule = async () => {
+    if (!agent) return;
+    setRulePolishing(true); setRuleMsg(null);
+    try {
+      const polished = await ruleFileAPI.polishRules(ruleDraft, agent.name);
+      setRuleDraft(polished);
+      setRuleDirty(true);
+    } catch (e) {
+      setRuleMsg(e instanceof Error ? e.message : (copy.rulesHint || "优化失败"));
+    } finally {
+      setRulePolishing(false);
+    }
+  };
 
   const openPath = async (target: string) => {
     if (!window.electronAPI) return;
@@ -493,30 +591,75 @@ export function AgentDetail({
         )}
 
         {tab === "rules" && (
-          <div className="agent-panel">
-            <p className="agent-muted">{copy.rulesHint}</p>
-            {rulesFiles.length === 0 ? (
-              <p className="agent-muted">{copy.noRules}</p>
-            ) : (
-              <>
-                <p className="agent-sub">{copy.rulesManaged}</p>
-                <ul className="agent-files">
-                  {rulesFiles.map((file) => (
-                    <li key={file.relativePath}>
-                      <div className="agent-file-row">
-                        <span className="agent-file-main">
-                          <strong>{file.label}</strong>
-                          <small>{file.exists ? file.absolutePath : `${copy.expected}: ${file.absolutePath}`}</small>
-                        </span>
-                        <span className="agent-file-action">
-                          {file.exists ? copy.present : copy.missing}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
+          <div className="agent-rules">
+            <div className="cfg-list">
+              {ruleFiles.length === 0 ? (
+                <p className="agent-muted">{copy.noRules}</p>
+              ) : (
+                ruleFiles.map((file) => (
+                  <button
+                    key={file.absolutePath}
+                    type="button"
+                    className={`cfg-item${ruleOpen === file.absolutePath ? " active" : ""}`}
+                    onClick={() => void openRule(file.absolutePath)}
+                  >
+                    <span className="cfg-item-main">
+                      <strong>{file.label}</strong>
+                      <small>{file.exists ? `${copy.present} · ${file.size}B` : copy.missing}</small>
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+            <div className="cfg-view">
+              {!ruleOpen ? (
+                <p className="agent-muted">{copy.rulesHint}</p>
+              ) : ruleLoading ? (
+                <p className="agent-muted">…</p>
+              ) : (
+                <>
+                  <div className="cfg-toolbar">
+                    <span className="cfg-mounted">
+                      {ruleDirty ? (
+                        <span className="agent-danger">{copy.rulesDraft}</span>
+                      ) : (
+                        <span className="agent-ok"><ShieldCheck size={12} />{copy.masked}</span>
+                      )}
+                    </span>
+                    <span className="cfg-msg">{ruleMsg || (ruleBackup ? copy.ruleSaved : "")}</span>
+                    <div className="agent-quick">
+                      <button type="button" className="agent-ghost" disabled={rulePolishing} onClick={() => void polishRule()}>
+                        {rulePolishing ? "…" : copy.aiPolish}
+                      </button>
+                      <button type="button" className="agent-primary" disabled={ruleSaving || !ruleDirty} onClick={() => void saveRule()}>
+                        {ruleSaving ? "…" : copy.writeFile}
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    className="cfg-editor"
+                    value={ruleDraft}
+                    rows={18}
+                    spellCheck={false}
+                    onChange={(e) => { setRuleDraft(e.target.value); setRuleDirty(true); }}
+                  />
+                  <div className="cfg-toolbar">
+                    <span className="cfg-mounted">{copy.historyVersions} ({ruleBackups.length})</span>
+                    {ruleBackups.slice(0, 5).map((b) => (
+                      <button
+                        key={b.backupPath}
+                        type="button"
+                        className="agent-ghost"
+                        onClick={() => void restoreRule(b.backupPath)}
+                        title={b.fileName}
+                      >
+                        {new Date(b.createdAt).toLocaleString()}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         )}
 
@@ -681,6 +824,7 @@ export function AgentDetail({
         .agent-confirm p { margin: 6px 0 0; font-size: 12px; color: var(--text-tertiary); }
         .agent-sub { margin: 12px 0 6px; font-weight: 600; color: var(--text-secondary, inherit); }
         .agent-config { flex: 1; min-height: 0; display: flex; height: 100%; }
+        .agent-rules { flex: 1; min-height: 0; display: flex; height: 100%; }
         .cfg-list { width: 220px; flex-shrink: 0; border-right: 1px solid var(--border-color); padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
         .cfg-item { width: 100%; justify-content: space-between; text-align: left; height: auto !important; padding: 8px 10px; }
         .cfg-item.active { box-shadow: 0 0 0 1px var(--accent-color); }

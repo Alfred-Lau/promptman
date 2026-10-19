@@ -8,11 +8,12 @@
  *
  * 所有写入都走「备份 → 写入 → 可还原」路径，不在任何环节覆盖用户原始文件而不留备份。
  */
-import { readFile, writeFile, mkdir, stat } from "fs/promises";
+import { readFile, writeFile, mkdir, stat, readdir } from "fs/promises";
 import { existsSync } from "fs";
-import { join, dirname } from "path";
+import { join, dirname, basename } from "path";
 import { homedir } from "os";
 import { getDB } from "./sqlitedb";
+import { INSTALLABLE_AGENT_DEFINITIONS } from "./agentInstallPaths";
 
 export interface ConfigFileContent {
   absolutePath: string
@@ -96,6 +97,86 @@ export async function revertConfig(backupPath: string, targetPath: string): Prom
   await mkdir(dirname(abs), { recursive: true })
   await writeFile(abs, original)
   return { absolutePath: abs, backupPath, reverted: true }
+}
+
+// ==================== 规则文件（R4） ====================
+
+export interface RuleFileInfo {
+  label: string
+  absolutePath: string
+  exists: boolean
+  size: number
+}
+
+/** 规则候选文件名（Markdown 行为规范）。命名与 PromptHub/各 Agent 惯例一致。 */
+const RULE_FILE_NAMES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md", "RULES.md"] as const
+
+/**
+ * 列出某 Agent 主目录下的候选规则文件（存在性 + 大小）。
+ * R4：规则管理左侧列表的数据源，也能用于「新建规则」候选。
+ */
+export async function listRuleFiles(agentId: string): Promise<RuleFileInfo[]> {
+  const def = INSTALLABLE_AGENT_DEFINITIONS.find((d) => d.id === agentId)
+  if (!def) return []
+  const dir = expandUserPath(def.parent)
+  const out: RuleFileInfo[] = []
+  for (const name of RULE_FILE_NAMES) {
+    const absolutePath = join(dir, name)
+    let size = 0
+    let exists = false
+    try {
+      const st = await stat(absolutePath)
+      exists = st.isFile()
+      size = st.size
+    } catch {
+      exists = false
+    }
+    out.push({ label: name, absolutePath, exists, size })
+  }
+  return out
+}
+
+export interface ConfigBackup {
+  backupPath: string
+  fileName: string
+  size: number
+  createdAt: string
+}
+
+/**
+ * 列出某配置文件的历史备份（`<name>.<ts>.pmbak`，最新在前）。
+ * R4 版本快照与还原：「写入即快照」，可随时回到任一历史版本。
+ */
+export async function listConfigBackups(absPath: string): Promise<ConfigBackup[]> {
+  const abs = expandUserPath(absPath)
+  const dir = dirname(abs)
+  const base = basename(abs)
+  let entries: string[] = []
+  try {
+    entries = await readdir(dir)
+  } catch {
+    return []
+  }
+  const prefix = `${base}.`
+  const out: ConfigBackup[] = []
+  for (const name of entries) {
+    if (name.startsWith(prefix) && name.endsWith(".pmbak")) {
+      const p = join(dir, name)
+      try {
+        const st = await stat(p)
+        out.push({
+          backupPath: p,
+          fileName: name,
+          size: st.size,
+          createdAt: st.mtime.toISOString(),
+        })
+      } catch {
+        // 忽略无法 stat 的条目
+      }
+    }
+  }
+  out.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+  return out
 }
 
 // ==================== Skill 分发基线（agent_distribution 表） ====================
