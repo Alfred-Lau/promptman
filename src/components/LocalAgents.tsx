@@ -7,6 +7,7 @@ import { useLocale } from "@/lib/i18n";
 import { agentSkillAPI, agentFileAPI, ruleFileAPI, gatewayUsageAPI, type InstallableAgentInfo, type ConfigFileContentResult, type RuleFileInfo, type ConfigBackup, type GatewayUsageSummary, type GatewayAgentStatus } from "@/lib/seekdb/api";
 import type { AgentSkillMetadata } from "@/lib/seekdb/types";
 import { generateExportFiles, toSkillSlug } from "@/lib/agentSkillTemplates";
+import { formatUsd } from "@/lib/usd";
 
 type IndexedSkill = AgentSkillMetadata & { id: string };
 
@@ -789,7 +790,7 @@ export function AgentDetail({
                       <strong>
                         {gwSummary.window.monthCost === null
                           ? "—"
-                          : `$${gwSummary.window.monthCost.toFixed(2)}`}
+                          : formatUsd(gwSummary.window.monthCost)}
                       </strong>
                       <span>{copy.gwMonthCost}</span>
                     </div>
@@ -848,7 +849,7 @@ export function AgentDetail({
                           <tr key={m.model}>
                             <td>{m.model}</td>
                             <td>{m.callCount}</td>
-                            <td>{m.costUsd === null ? "—" : `$${m.costUsd.toFixed(3)}`}</td>
+                            <td>{m.costUsd === null ? "—" : formatUsd(m.costUsd)}</td>
                           </tr>
                         ))}
                       </tbody>

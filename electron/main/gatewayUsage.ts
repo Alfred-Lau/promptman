@@ -131,6 +131,53 @@ export interface UsageByAgent {
   outputTokens: number
 }
 
+// ==================== 落库（由 gatewayServer.ts 在每次转发结束后写入） ====================
+
+export interface InsertGatewayUsageInput {
+  agentId: string
+  model: string
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  estimated: boolean        // 1 = usage 为本地估算（上游未返回真实用量）
+  latencyMs?: number | null
+  status?: "ok" | "error" | "aborted"
+  errorCode?: string | null
+  ts?: number               // 默认 Date.now()
+}
+
+/** 网关每完成一次转发后调用：折算成本并写入 gateway_usage 行。 */
+export function insertGatewayUsage(row: InsertGatewayUsageInput): void {
+  const db = getDB()
+  const costUsd = computeCostUsd({
+    model: row.model,
+    input_tokens: row.inputTokens,
+    output_tokens: row.outputTokens,
+    cache_read_tokens: row.cacheReadTokens,
+    cache_write_tokens: row.cacheWriteTokens,
+  })
+  db.prepare(
+    `INSERT INTO gateway_usage
+       (agent_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+        cost_usd, estimated, latency_ms, status, error_code, ts)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    row.agentId,
+    row.model,
+    row.inputTokens,
+    row.outputTokens,
+    row.cacheReadTokens,
+    row.cacheWriteTokens,
+    costUsd,
+    row.estimated ? 1 : 0,
+    row.latencyMs ?? null,
+    row.status ?? "ok",
+    row.errorCode ?? null,
+    row.ts ?? Date.now(),
+  )
+}
+
 function readRows(where: string, params: unknown[]): UsageRow[] {
   const db = getDB()
   const rows = db

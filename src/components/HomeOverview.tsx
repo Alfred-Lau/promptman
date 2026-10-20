@@ -6,6 +6,7 @@ import { useLocale } from "@/lib/i18n";
 import { agentSkillAPI, promptAPI, gatewayUsageAPI } from "@/lib/seekdb/api";
 import type { PromptMetadata } from "@/lib/seekdb/types";
 import type { GatewayUsageSummary } from "@/lib/seekdb/api";
+import { formatUsd } from "@/lib/usd";
 import {
   PROMPTMAN_GITHUB_URL,
   PROMPTMAN_NEWS_URL,
@@ -433,7 +434,7 @@ export default function HomeOverview() {
               {gwSummary ? (
                 gwSummary.window.monthCost === null
                   ? "—"
-                  : `$${gwSummary.window.monthCost.toFixed(2)}`
+                  : formatUsd(gwSummary.window.monthCost)
               ) : (
                 "—"
               )}

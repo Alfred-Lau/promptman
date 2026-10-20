@@ -9,6 +9,7 @@ import { initAppErrorLogging } from './appErrorLog'
 
 initAppErrorLogging()
 import { startExtensionServer, stopExtensionServer, EXTENSION_SERVER_DEFAULT_PORT } from './extensionServer'
+import { startGatewayServer, stopGatewayServer } from './gatewayServer'
 import { ensureCliSymlink, ensureCliToken } from './cliAuth'
 import { initDB, closeDB } from './sqlitedb/db'
 import { migrateLegacyTagsToDefinitions } from './sqlitedb/tags'
@@ -83,6 +84,13 @@ function initializeApp() {
     // 启动扩展 API 服务（供 Chrome 插件调用：筛选与插入提示词）
     startExtensionServer(EXTENSION_SERVER_DEFAULT_PORT)
 
+    // 启动 Agent 统一网关（enabled/settings 决定是否监听；失败仅告警，不阻塞启动）
+    startGatewayServer().then((port) => {
+      if (port === 0) console.log('[Gateway] 启动跳过（网关未启用）或端口不可用')
+    }).catch((err) => {
+      console.warn('[Gateway] 启动失败（不阻塞启动）:', err)
+    })
+
     try {
       const pathSync = await syncAgentSkillsFromCustomPaths()
       startupPathSyncImported = pathSync.imported
@@ -143,6 +151,7 @@ function initializeApp() {
     stopSkillWatcher()
     destroyTray()
     stopExtensionServer()
+    stopGatewayServer()
     closeDB()
     cleanup()
   })

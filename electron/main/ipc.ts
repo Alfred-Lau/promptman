@@ -50,6 +50,11 @@ import {
   MODEL_PRICING,
 } from "./gatewayUsage";
 import {
+  getGatewayServerInfo,
+  restartGateway,
+  GATEWAY_DEFAULT_PORT,
+} from "./gatewayServer";
+import {
   importZipToPackageDir,
   importFolderToPackageDir,
   buildFileTree,
@@ -1521,18 +1526,30 @@ export function setupIPC(): void {
   // 网关设置（读）
   ipcMain.handle("gateway:getSettings", async () => {
     try {
-      return { success: true, data: await getGatewaySettings() };
+      const settings = await getGatewaySettings();
+      const info = getGatewayServerInfo();
+      return {
+        success: true,
+        data: { ...settings, running: info.running, actualPort: info.port || settings.port },
+      };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : "读取失败" };
     }
   });
 
-  // 网关设置（写）
+  // 网关设置（写）——保存后重启本地网关服务使其生效
   ipcMain.handle(
     "gateway:updateSettings",
     async (_event, args: Partial<{ enabled: boolean; port: number; allowUnknown: boolean }>) => {
       try {
-        return { success: true, data: await updateGatewaySettings(args ?? {}) };
+        const saved = await updateGatewaySettings(args ?? {});
+        // enabled=false 或端口变化都触发重启：enabled=false 时 restartGateway 内部不监听
+        await restartGateway(saved.port);
+        const info = getGatewayServerInfo();
+        return {
+          success: true,
+          data: { ...saved, running: info.running, actualPort: info.port || saved.port },
+        };
       } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : "保存失败" };
       }
@@ -1544,7 +1561,12 @@ export function setupIPC(): void {
     "gateway:usageSummary",
     async (_event, args: { agentId?: string }) => {
       try {
-        return { success: true, data: await usageSummary(args?.agentId) };
+        const summary = await usageSummary(args?.agentId);
+        const info = getGatewayServerInfo();
+        return {
+          success: true,
+          data: { ...summary, port: info.port || summary.port },
+        };
       } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : "聚合失败" };
       }
