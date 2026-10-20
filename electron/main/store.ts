@@ -89,6 +89,12 @@ export interface AppSettings {
   skills?: SkillAppSettings
   prompts?: PromptAppSettings
   notifications?: NotificationAppSettings
+  gateway?: {
+    enabled: boolean        // 网关总开关（默认关闭）
+    port: number            // 监听端口（默认 38473）
+    allowUnknown: boolean   // 是否允许未识别 key 记 unknown
+    keys?: Array<{ key: string; agentId: string; label: string; createdAt: string }>
+  }
 }
 
 // ==================== Organization 相关类型 ====================
@@ -257,6 +263,7 @@ const DEFAULT_STORE: StoreData = {
     skills: { ...DEFAULT_SKILL_APP_SETTINGS },
     prompts: { ...DEFAULT_PROMPT_APP_SETTINGS },
     notifications: { ...DEFAULT_NOTIFICATION_APP_SETTINGS },
+    gateway: { enabled: false, port: 38473, allowUnknown: false, keys: [] },
   },
   orgData: {
     currentOrg: null,

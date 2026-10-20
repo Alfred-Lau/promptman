@@ -210,4 +210,26 @@ CREATE TABLE IF NOT EXISTS agent_distribution (
 );
 CREATE INDEX IF NOT EXISTS idx_agent_distribution_agent ON agent_distribution(agent_id, folder_name);
 CREATE INDEX IF NOT EXISTS idx_agent_distribution_skill ON agent_distribution(skill_id);
+
+-- ==================== gateway_usage 表（Agent 统一网关运行时计量） ====================
+-- 只记录元数据（时间/Agent/模型/token/成本/延迟/状态），不记录请求或响应内容（隐私）。
+-- 每行 = 一次经网关转发的模型请求的用量与成本记录。
+CREATE TABLE IF NOT EXISTS gateway_usage (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  agent_id          TEXT NOT NULL,             -- claude / codex / opencode / ... / unknown
+  model             TEXT NOT NULL,
+  input_tokens      INTEGER NOT NULL DEFAULT 0,
+  output_tokens     INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_usd          REAL,                      -- NULL = 单价未知（UI 显示 “—”）
+  estimated         INTEGER NOT NULL DEFAULT 0, -- 1 = usage 为本地估算
+  latency_ms        INTEGER,
+  status            TEXT NOT NULL DEFAULT 'ok', -- ok / error / aborted
+  error_code        TEXT,
+  ts                INTEGER NOT NULL           -- ms epoch
+);
+CREATE INDEX IF NOT EXISTS idx_gateway_usage_ts    ON gateway_usage(ts);
+CREATE INDEX IF NOT EXISTS idx_gateway_usage_agent ON gateway_usage(agent_id, ts);
+CREATE INDEX IF NOT EXISTS idx_gateway_usage_model ON gateway_usage(model, ts);
 `;

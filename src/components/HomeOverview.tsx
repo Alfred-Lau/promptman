@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bot, ExternalLink, FileText, Newspaper, RefreshCw, Sparkles, Tag, TrendingUp } from "lucide-react";
+import { Bot, Coins, ExternalLink, FileText, Newspaper, RefreshCw, Sparkles, Tag, TrendingUp } from "lucide-react";
 import { useLocale } from "@/lib/i18n";
-import { agentSkillAPI, promptAPI } from "@/lib/seekdb/api";
+import { agentSkillAPI, promptAPI, gatewayUsageAPI } from "@/lib/seekdb/api";
 import type { PromptMetadata } from "@/lib/seekdb/types";
+import type { GatewayUsageSummary } from "@/lib/seekdb/api";
 import {
   PROMPTMAN_GITHUB_URL,
   PROMPTMAN_NEWS_URL,
@@ -152,6 +153,7 @@ export default function HomeOverview() {
   const [agentCount, setAgentCount] = useState<number | null>(null);
   /** 使用统计（prompts.uses 聚合）：累计次数 + 近 7 天使用过几条 */
   const [useStats, setUseStats] = useState<{ totalUses: number; weekUses: number } | null>(null);
+  const [gwSummary, setGwSummary] = useState<GatewayUsageSummary | null>(null);
   const [topUsed, setTopUsed] = useState<PromptMetadata[]>([]);
 
   const formatWhen = useCallback(
@@ -259,6 +261,9 @@ export default function HomeOverview() {
     const stored = readCache();
     if (stored) setCache(stored);
     void loadStats();
+    void gatewayUsageAPI.usageSummary().then((s) => {
+      if (s && typeof s.enabled === "boolean") setGwSummary(s);
+    }).catch(() => setGwSummary(null));
   }, [loadStats]);
 
   useEffect(() => {
@@ -419,6 +424,21 @@ export default function HomeOverview() {
           <div>
             <strong>{useStats ? copy.usesUnit(useStats.totalUses) : "—"}</strong>
             <span>{useStats ? `${copy.useWeek} · ${useStats.weekUses}` : copy.useTotal}</span>
+          </div>
+        </article>
+        <article className="ov-stat" title={copy.gwHomePer}>
+          <span className="ov-glyph" aria-hidden><Coins size={18} /></span>
+          <div>
+            <strong>
+              {gwSummary ? (
+                gwSummary.window.monthCost === null
+                  ? "—"
+                  : `$${gwSummary.window.monthCost.toFixed(2)}`
+              ) : (
+                "—"
+              )}
+            </strong>
+            <span>{copy.gwHomeCost}</span>
           </div>
         </article>
       </section>

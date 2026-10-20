@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Copy, FolderOpen, ShieldCheck, PencilLine } from "lucide-react";
+import { Copy, FolderOpen, ShieldCheck, PencilLine, Activity, Coins, PlugZap } from "lucide-react";
 import AgentIcon, { agentIconColorClass, isKnownAgentIcon } from "@/components/AgentIcon";
 import { useLocale } from "@/lib/i18n";
-import { agentSkillAPI, agentFileAPI, ruleFileAPI, type InstallableAgentInfo, type ConfigFileContentResult, type RuleFileInfo, type ConfigBackup } from "@/lib/seekdb/api";
+import { agentSkillAPI, agentFileAPI, ruleFileAPI, gatewayUsageAPI, type InstallableAgentInfo, type ConfigFileContentResult, type RuleFileInfo, type ConfigBackup, type GatewayUsageSummary, type GatewayAgentStatus } from "@/lib/seekdb/api";
 import type { AgentSkillMetadata } from "@/lib/seekdb/types";
 import { generateExportFiles, toSkillSlug } from "@/lib/agentSkillTemplates";
 
@@ -211,6 +211,12 @@ function isRulesFile(label: string): boolean {
   return /\.md$/i.test(label) || /AGENTS|RULES/i.test(label);
 }
 
+function gwLevelLabel(copy: { gwConnectable: string; gwExperimental: string; gwUnsupported: string }, level: string): string {
+  if (level === "connectable") return copy.gwConnectable
+  if (level === "experimental") return copy.gwExperimental
+  return copy.gwUnsupported
+}
+
 export function AgentDetail({
   agent,
   skills,
@@ -259,6 +265,28 @@ export function AgentDetail({
   const [ruleMsg, setRuleMsg] = useState<string | null>(null);
   const [ruleBackup, setRuleBackup] = useState<string | null>(null);
 
+  // 网关（Gateway tab / 2a）
+  const [gwSummary, setGwSummary] = useState<GatewayUsageSummary | null>(null);
+  const [gwMatrix, setGwMatrix] = useState<GatewayAgentStatus[]>([]);
+  const [gwLoading, setGwLoading] = useState(false);
+
+  const loadGateway = async () => {
+    setGwLoading(true);
+    try {
+      const [s, m] = await Promise.all([
+        gatewayUsageAPI.usageSummary(agent?.id),
+        gatewayUsageAPI.agentMatrix(),
+      ]);
+      setGwSummary(s);
+      setGwMatrix(m);
+    } catch {
+      setGwSummary(null);
+      setGwMatrix([]);
+    } finally {
+      setGwLoading(false);
+    }
+  };
+
   const owned = agent ? skills.filter((skill) => skillBelongsToAgent(skill.sourcePath, agent)) : [];
   const librarySkills = agent
     ? skills.filter((skill) => !skillBelongsToAgent(skill.sourcePath, agent))
@@ -274,7 +302,16 @@ export function AgentDetail({
     if (agent) {
       void loadRuleList(agent.id);
     }
+    void loadGateway();
   }, [agent?.id]);
+
+  // 切到网关 tab 时刷新计量数据（网关开关/流量变化后能即时看到）
+  useEffect(() => {
+    if (tab === "gateway" && agent) {
+      void loadGateway();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, agent?.id]);
 
   const loadRuleList = async (agentId: string) => {
     try {
@@ -730,11 +767,123 @@ export function AgentDetail({
         )}
 
         {tab === "gateway" && (
-          <div className="agent-panel">
-            <p className="agent-muted">{copy.gatewayHint}</p>
-            <dl className="agent-summary">
-              <div><dt>{copy.gatewayNotReady}</dt><dd>{copy.usageEmpty}</dd></div>
-            </dl>
+          <div className="agent-panel gw-panel">
+            {gwLoading && !gwSummary ? (
+              <p className="agent-muted">{copy.computing}…</p>
+            ) : !gwSummary ? (
+              <p className="agent-muted">{copy.gatewayNotReady}</p>
+            ) : (
+              <>
+                {/* 顶部指标卡 */}
+                <div className="cfg-toolbar gw-head">
+                  <span className="cfg-mounted">
+                    <Activity size={12} />
+                    {copy.gwHomeCard}
+                  </span>
+                  <span className="cfg-msg">{!gwSummary.enabled ? copy.gwDisabledHint : copy.gwCmdHint}</span>
+                </div>
+                <div className="gw-stats">
+                  <div className="gw-stat">
+                    <span className="ov-glyph" aria-hidden><Coins size={18} /></span>
+                    <div>
+                      <strong>
+                        {gwSummary.window.monthCost === null
+                          ? "—"
+                          : `$${gwSummary.window.monthCost.toFixed(2)}`}
+                      </strong>
+                      <span>{copy.gwMonthCost}</span>
+                    </div>
+                  </div>
+                  <div className="gw-stat">
+                    <span className="ov-glyph" aria-hidden><Activity size={18} /></span>
+                    <div>
+                      <strong>{gwSummary.window.callCount}</strong>
+                      <span>{copy.gwCalls}</span>
+                    </div>
+                  </div>
+                  <div className="gw-stat">
+                    <span className="ov-glyph" aria-hidden><ShieldCheck size={18} /></span>
+                    <div>
+                      <strong>{gwSummary.connectedCount} / {gwSummary.agentCount}</strong>
+                      <span>{copy.gwByAgent}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 接入矩阵 */}
+                {gwMatrix.length > 0 && (
+                  <div className="gw-block">
+                    <h4>{copy.gwMatrix}</h4>
+                    <table className="gw-table">
+                      <thead>
+                        <tr><th>Agent</th><th>{copy.gwCmd}</th><th></th></tr>
+                      </thead>
+                      <tbody>
+                        {gwMatrix.map((a) => (
+                          <tr key={a.agentId}>
+                            <td><strong>{a.name}</strong></td>
+                            <td className="gw-method">{a.installed ? a.method : "—"}</td>
+                            <td className="gw-level">
+                              <span className={`gw-badge ${a.level}`}>
+                                {gwLevelLabel(copy, a.level)}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* 最近请求统计：按月模型分组 */}
+                {gwSummary.window.callCount > 0 && (
+                  <div className="gw-block">
+                    <h4>{copy.gwByModel}</h4>
+                    <table className="gw-table">
+                      <thead>
+                        <tr><th>Model</th><th>{copy.gwCalls}</th><th>{copy.gwMonthCost}</th></tr>
+                      </thead>
+                      <tbody>
+                        {gwSummary.byModel.slice(0, 8).map((m) => (
+                          <tr key={m.model}>
+                            <td>{m.model}</td>
+                            <td>{m.callCount}</td>
+                            <td>{m.costUsd === null ? "—" : `$${m.costUsd.toFixed(3)}`}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* 近 30 天趋势（迷你柱状） */}
+                {gwSummary.daily.some((d) => d.callCount > 0) && (
+                  <div className="gw-block">
+                    <h4>{copy.gwTrend}</h4>
+                    <div className="gw-bars">
+                      {gwSummary.daily.map((d) => {
+                        const max = Math.max(1, ...gwSummary.daily.map((x) => x.callCount));
+                        return (
+                          <div key={d.day} className="gw-bar-col" title={`${d.day} · ${d.callCount}`}>
+                            <div
+                              className="gw-bar"
+                              style={{ height: `${Math.max(4, (d.callCount / max) * 40)}px` }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {!gwSummary.enabled && (
+                  <p className="agent-muted">{copy.gwDisabledHint}</p>
+                )}
+                {gwSummary.enabled && gwSummary.window.callCount === 0 && (
+                  <p className="agent-muted">{copy.gwNotConnected}</p>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>
@@ -847,6 +996,26 @@ export function AgentDetail({
         .cfg-meta { color: var(--text-tertiary); font-size: 11px; }
         .dot { width: 6px; height: 6px; border-radius: 50%; background: #4ade80; display: inline-block; }
         .agent-detail-title h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .gw-panel { overflow: auto; padding: 16px; }
+        .gw-head { margin-bottom: 10px; }
+        .gw-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 8px 0 16px; }
+        .gw-stat { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-item, transparent); }
+        .gw-stat strong { font-size: 18px; }
+        .gw-stat span { font-size: 12px; color: var(--text-tertiary); }
+        .gw-block { margin-top: 12px; }
+        .gw-block h4 { font-size: 13px; margin: 0 0 8px; color: var(--text-secondary, inherit); }
+        .gw-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .gw-table th, .gw-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border-color); }
+        .gw-table th { color: var(--text-tertiary); font-weight: 500; }
+        .gw-method { color: var(--text-tertiary); font-size: 11px; }
+        .gw-level { text-align: right; }
+        .gw-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; }
+        .gw-badge.connectable { background: #dcfce7; color: #15803d; }
+        .gw-badge.experimental { background: #fef9c3; color: #a16207; }
+        .gw-badge.unsupported { background: #fee2e2; color: #b91c1c; }
+        .gw-bars { display: flex; align-items: flex-end; gap: 2px; height: 44px; }
+        .gw-bar-col { flex: 1; display: flex; align-items: flex-end; justify-content: center; }
+        .gw-bar { width: 100%; max-width: 10px; background: var(--accent-color, #6366f1); border-radius: 2px 2px 0 0; }
       `}</style>
     </div>
   );

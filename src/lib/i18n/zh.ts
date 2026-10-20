@@ -751,6 +751,8 @@ export interface Messages {
     topUsed: string;
     noUsage: string;
     usesUnit: (n: number) => string;
+    gwHomeCost: string;
+    gwHomePer: string;
   };
   promptVariables: {
     fillTitle: string;
@@ -827,6 +829,33 @@ export interface Messages {
     usageEmpty: string;
     distribute: string;
     distributeHint: string;
+    gwMonthCost: string;
+    gwWeekCost: string;
+    gwCalls: string;
+    gwTokens: string;
+    gwCacheRead: string;
+    gwCacheWrite: string;
+    gwErrors: string;
+    gwEstimated: string;
+    gwByAgent: string;
+    gwByModel: string;
+    gwTrend: string;
+    gwCmd: string;
+    gwCmdHint: string;
+    gwMatrix: string;
+    gwConnectable: string;
+    gwExperimental: string;
+    gwUnsupported: string;
+    gwNotConnected: string;
+    gwHomeCost: string;
+    gwHomePer: string;
+    gwHomeLast7: string;
+    gwHomeCard: string;
+    gwUsd: string;
+    unknown: string;
+    computing: string;
+    gwDisabledBtn: string;
+    gwDisabledHint: string;
   };
 }
 
@@ -1662,6 +1691,8 @@ export const zh: Messages = {
     topUsed: "最常用",
     noUsage: "复制 Prompt 后自动计数",
     usesUnit: (n: number) => `${n} 次`,
+    gwHomeCost: "Agent 本月成本",
+    gwHomePer: "折算成本（非实际账单）",
   },
   promptVariables: {
     fillTitle: "填充变量",
@@ -1736,6 +1767,33 @@ export const zh: Messages = {
     gatewayHint: "本地网关接入后，这里展示该 Agent 的用量、折算成本与接入状态（首页同步展示消费）",
     gatewayNotReady: "未接入本地网关",
     usageEmpty: "暂无用量数据",
+    gwMonthCost: "本月折算成本",
+    gwWeekCost: "近 7 天",
+    gwCalls: "请求数",
+    gwTokens: "Token（输入/输出/cache读/cache写）",
+    gwCacheRead: "cache 读",
+    gwCacheWrite: "cache 写",
+    gwErrors: "失败",
+    gwEstimated: "估算",
+    gwByAgent: "按 Agent",
+    gwByModel: "按模型",
+    gwTrend: "近 30 天用量",
+    gwCmd: "接入指引",
+    gwCmdHint: "网关为 G1 独立工程，开启后需将 Agent 指向本地端口；此页先展示计量统计。",
+    gwMatrix: "接入矩阵",
+    gwConnectable: "可接入",
+    gwExperimental: "实验",
+    gwUnsupported: "暂不支持",
+    gwNotConnected: "尚无请求经过网关",
+    gwHomeCost: "Agent 本月成本",
+    gwHomePer: "折算成本（非实际账单）",
+    gwHomeLast7: "近 7 天",
+    gwHomeCard: "Agent 消费",
+    gwUsd: "USD",
+    unknown: "未知",
+    computing: "计算中",
+    gwDisabledBtn: "开启网关",
+    gwDisabledHint: "网关当前未开启，开启后在此查看用量与成本",
     distribute: "分发",
     distributeHint: "分发对账（应用变更 / 重新分发 / 卸载 + 基线）将在下一批落地",
   },

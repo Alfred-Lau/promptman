@@ -43,6 +43,13 @@ import {
   listConfigBackups,
 } from "./agentFileOps";
 import {
+  getGatewaySettings,
+  updateGatewaySettings,
+  usageSummary,
+  gatewayAgentMatrix,
+  MODEL_PRICING,
+} from "./gatewayUsage";
+import {
   importZipToPackageDir,
   importFolderToPackageDir,
   buildFileTree,
@@ -1508,6 +1515,67 @@ export function setupIPC(): void {
       }
     },
   );
+
+  // ==================== 网关计量（2a/2b） ====================
+
+  // 网关设置（读）
+  ipcMain.handle("gateway:getSettings", async () => {
+    try {
+      return { success: true, data: await getGatewaySettings() };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "读取失败" };
+    }
+  });
+
+  // 网关设置（写）
+  ipcMain.handle(
+    "gateway:updateSettings",
+    async (_event, args: Partial<{ enabled: boolean; port: number; allowUnknown: boolean }>) => {
+      try {
+        return { success: true, data: await updateGatewaySettings(args ?? {}) };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "保存失败" };
+      }
+    },
+  );
+
+  // usage 聚合摘要（Gateway tab + 首页消费卡共用）
+  ipcMain.handle(
+    "gateway:usageSummary",
+    async (_event, args: { agentId?: string }) => {
+      try {
+        return { success: true, data: await usageSummary(args?.agentId) };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "聚合失败" };
+      }
+    },
+  );
+
+  // 接入矩阵（Gateway tab）
+  ipcMain.handle("gateway:agentMatrix", async () => {
+    try {
+      return { success: true, data: gatewayAgentMatrix() };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "读取失败" };
+    }
+  });
+
+  // 单价表（供设置页查看/未来覆盖）
+  ipcMain.handle("gateway:pricing", async () => {
+    try {
+      const table = Object.entries(MODEL_PRICING).map(([family, p]) => ({
+        family,
+        source: p.source,
+        input: p.input,
+        output: p.output,
+        cacheRead: p.cacheRead,
+        cacheWrite: p.cacheWrite,
+      }));
+      return { success: true, data: table };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "读取失败" };
+    }
+  });
 
   // ==================== 规则文件管理（R4） ====================
 

@@ -983,6 +983,81 @@ export const ruleFileAPI = {
   },
 }
 
+// ==================== 网关计量（2a/2b） ====================
+
+export interface GatewaySettings {
+  enabled: boolean
+  port: number
+  allowUnknown: boolean
+  keys: Array<{ key: string; agentId: string; label: string; createdAt: string }>
+}
+
+export interface GatewayUsageWindow {
+  monthStart: number
+  weekStart: number
+  monthCost: number | null
+  weekCost: number | null
+  totalTokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  callCount: number
+  estimatedCount: number
+  errorCount: number
+}
+
+export interface GatewayUsageByAgent {
+  agentId: string
+  model: string
+  callCount: number
+  costUsd: number | null
+  inputTokens: number
+  outputTokens: number
+}
+
+export interface GatewayUsageSummary {
+  enabled: boolean
+  port: number
+  agentCount: number
+  connectedCount: number
+  window: GatewayUsageWindow
+  byAgent: GatewayUsageByAgent[]
+  byModel: Array<{ model: string; callCount: number; costUsd: number | null }>
+  daily: Array<{ day: string; callCount: number; costUsd: number | null }>
+}
+
+export interface GatewayAgentStatus {
+  agentId: string
+  name: string
+  installed: boolean
+  level: "connectable" | "experimental" | "unsupported"
+  method: string
+}
+
+export const gatewayUsageAPI = {
+  async getSettings(): Promise<GatewaySettings> {
+    checkElectron()
+    const r = await getElectronAPI().invoke('gateway:getSettings') as ApiResponse<GatewaySettings>
+    if (!r.success) throw new Error(r.error || '读取网关设置失败')
+    return r.data!
+  },
+  async updateSettings(patch: Partial<{ enabled: boolean; port: number; allowUnknown: boolean }>): Promise<GatewaySettings> {
+    checkElectron()
+    const r = await getElectronAPI().invoke('gateway:updateSettings', patch ?? {}) as ApiResponse<GatewaySettings>
+    if (!r.success) throw new Error(r.error || '保存网关设置失败')
+    return r.data!
+  },
+  async usageSummary(agentId?: string): Promise<GatewayUsageSummary> {
+    checkElectron()
+    const r = await getElectronAPI().invoke('gateway:usageSummary', { agentId }) as ApiResponse<GatewayUsageSummary>
+    if (!r.success) throw new Error(r.error || '查询用量失败')
+    return r.data!
+  },
+  async agentMatrix(): Promise<GatewayAgentStatus[]> {
+    checkElectron()
+    const r = await getElectronAPI().invoke('gateway:agentMatrix') as ApiResponse<GatewayAgentStatus[]>
+    if (!r.success) throw new Error(r.error || '读取接入矩阵失败')
+    return r.data!
+  },
+}
+
 /**
  * 已知 AI Agent 的 Skill 安装信息（从主进程返回）
  */
