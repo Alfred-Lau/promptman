@@ -54,6 +54,7 @@ import {
   restartGateway,
   GATEWAY_DEFAULT_PORT,
 } from "./gatewayServer";
+import { buildAgentSnippet, connectClaude, revertClaudeBackup, listAgentBackups } from "./agentConnect";
 import {
   importZipToPackageDir,
   importFolderToPackageDir,
@@ -1594,6 +1595,48 @@ export function setupIPC(): void {
         cacheWrite: p.cacheWrite,
       }));
       return { success: true, data: table };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "读取失败" };
+    }
+  });
+
+  // ==================== 网关接入管理（G1 接入面板） ====================
+
+  // 生成某 agent 的接入配置片段（含虚拟 key + 端口），复制用
+  ipcMain.handle("gateway:snippet", async (_event, args: { agentId: string }) => {
+    try {
+      const { key, port, snippet } = await buildAgentSnippet(args?.agentId);
+      return { success: true, data: { key, port, snippet } };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "生成失败" };
+    }
+  });
+
+  // Claude 一键接入（合并写 ~/.claude/settings.json，写前备份）
+  ipcMain.handle("gateway:connectClaude", async () => {
+    try {
+      const r = await connectClaude();
+      if (!r.ok) return { success: false, error: r.error || "接入失败" };
+      return { success: true, data: r };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "接入失败" };
+    }
+  });
+
+  // 从备份回退配置
+  ipcMain.handle("gateway:revert", async (_event, args: { backupPath: string; targetPath: string }) => {
+    try {
+      const r = await revertClaudeBackup(args?.backupPath, args?.targetPath);
+      return r.ok ? { success: true } : { success: false, error: r.error };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "回退失败" };
+    }
+  });
+
+  // 列出某 agent 的备份
+  ipcMain.handle("gateway:listBackups", async (_event, args: { agentId: string }) => {
+    try {
+      return { success: true, data: listAgentBackups(args?.agentId) };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : "读取失败" };
     }

@@ -1056,6 +1056,30 @@ export const gatewayUsageAPI = {
     if (!r.success) throw new Error(r.error || '读取接入矩阵失败')
     return r.data!
   },
+  // —— G1 接入面板 ——
+  async snippet(agentId: string): Promise<{ key: string; port: number; snippet: string }> {
+    checkElectron()
+    const r = await getElectronAPI().invoke('gateway:snippet', { agentId }) as ApiResponse<{ key: string; port: number; snippet: string }>
+    if (!r.success) throw new Error(r.error || '生成接入片段失败')
+    return r.data!
+  },
+  async connectClaude(): Promise<{ ok: boolean; key: string; port: number; settingsPath: string; backupPath: string | null }> {
+    checkElectron()
+    const r = await getElectronAPI().invoke('gateway:connectClaude') as ApiResponse<{ ok: boolean; key: string; port: number; settingsPath: string; backupPath: string | null }>
+    if (!r.success) throw new Error(r.error || '接入失败')
+    return r.data!
+  },
+  async revert(backupPath: string, targetPath: string): Promise<void> {
+    checkElectron()
+    const r = await getElectronAPI().invoke('gateway:revert', { backupPath, targetPath }) as ApiResponse<void>
+    if (!r.success) throw new Error(r.error || '回退失败')
+  },
+  async listBackups(agentId: string): Promise<Array<{ path: string; time: string }>> {
+    checkElectron()
+    const r = await getElectronAPI().invoke('gateway:listBackups', { agentId }) as ApiResponse<Array<{ path: string; time: string }>>
+    if (!r.success) throw new Error(r.error || '读取备份失败')
+    return r.data!
+  },
 }
 
 /**

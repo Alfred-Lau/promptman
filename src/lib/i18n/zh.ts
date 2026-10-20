@@ -856,6 +856,18 @@ export interface Messages {
     computing: string;
     gwDisabledBtn: string;
     gwDisabledHint: string;
+    gwConnect: string;
+    gwConnected: string;
+    gwConnectTitle: string;
+    gwCopy: string;
+    gwCopied: string;
+    gwOneClick: string;
+    gwWriteDone: string;
+    gwBackups: string;
+    gwRevert: string;
+    gwReverted: string;
+    gwConnectErr: string;
+    gwNoSnippet: string;
   };
 }
 
@@ -1794,6 +1806,18 @@ export const zh: Messages = {
     computing: "计算中",
     gwDisabledBtn: "开启网关",
     gwDisabledHint: "网关当前未开启，开启后在此查看用量与成本",
+    gwConnect: "接入",
+    gwConnected: "已接入",
+    gwConnectTitle: "接入网关",
+    gwCopy: "复制",
+    gwCopied: "已复制",
+    gwOneClick: "一键写入 Claude",
+    gwWriteDone: "已写入",
+    gwBackups: "备份",
+    gwRevert: "回退",
+    gwReverted: "已回退",
+    gwConnectErr: "接入失败",
+    gwNoSnippet: "无接入模板",
     distribute: "分发",
     distributeHint: "分发对账（应用变更 / 重新分发 / 卸载 + 基线）将在下一批落地",
   },

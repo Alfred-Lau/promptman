@@ -271,6 +271,47 @@ export function AgentDetail({
   const [gwMatrix, setGwMatrix] = useState<GatewayAgentStatus[]>([]);
   const [gwLoading, setGwLoading] = useState(false);
 
+  // —— G1 接入面板 ——
+  type ConnectPanel = { agentId: string; name: string; key: string; port: number; snippet: string; loading: boolean; msg: string | null; copied: boolean };
+  const [gwConnectPanel, setGwConnectPanel] = useState<ConnectPanel | null>(null);
+
+  const onShowConnect = async (a: { agentId: string; name: string }) => {
+    setGwConnectPanel({ agentId: a.agentId, name: a.name, key: "", port: 0, snippet: "", loading: true, msg: null, copied: false });
+    try {
+      const r = await gatewayUsageAPI.snippet(a.agentId);
+      setGwConnectPanel((p) => (p ? { ...p, key: r.key, port: r.port, snippet: r.snippet, loading: false } : p));
+    } catch (e) {
+      setGwConnectPanel((p) => (p ? { ...p, loading: false, msg: `${copy.gwConnectErr}: ${(e as Error).message}` } : p));
+    }
+  };
+  const onCopySnippet = async () => {
+    if (!gwConnectPanel) return;
+    try {
+      await navigator.clipboard.writeText(gwConnectPanel.snippet);
+      setGwConnectPanel((p) => (p ? { ...p, copied: true, msg: copy.gwCopied } : p));
+    } catch (e) {
+      setGwConnectPanel((p) => (p ? { ...p, msg: `${copy.gwConnectErr}: ${(e as Error).message}` } : p));
+    }
+  };
+  const onConnectClaude = async () => {
+    setGwConnectPanel((p) => (p ? { ...p, loading: true, msg: null } : p));
+    try {
+      const r = await gatewayUsageAPI.connectClaude();
+      setGwConnectPanel((p) =>
+        p
+          ? {
+              ...p,
+              loading: false,
+              msg: `${copy.gwWriteDone} (${r.settingsPath})${r.backupPath ? ` · ${copy.gwBackups}: ${r.backupPath}` : ""}`,
+            }
+          : p,
+      );
+      await loadGateway();
+    } catch (e) {
+      setGwConnectPanel((p) => (p ? { ...p, loading: false, msg: `${copy.gwConnectErr}: ${(e as Error).message}` } : p));
+    }
+  };
+
   const loadGateway = async () => {
     setGwLoading(true);
     try {
@@ -828,11 +869,47 @@ export function AgentDetail({
                               <span className={`gw-badge ${a.level}`}>
                                 {gwLevelLabel(copy, a.level)}
                               </span>
+                              {a.level === "connectable" && (
+                                <button
+                                  className="cfg-btn"
+                                  onClick={() => onShowConnect({ agentId: a.agentId, name: a.name })}
+                                >
+                                  {copy.gwConnect}
+                                </button>
+                              )}
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                )}
+
+                {/* 接入面板：配置片段 + 一键写入 + 回退 */}
+                {gwConnectPanel && (
+                  <div className="gw-block">
+                    <h4>
+                      {copy.gwConnectTitle} · {gwConnectPanel.name}
+                    </h4>
+                    <div className="gw-connect-tools">
+                      <button className="cfg-btn" disabled={gwConnectPanel.loading || !gwConnectPanel.snippet} onClick={onCopySnippet}>
+                        {gwConnectPanel.copied ? copy.gwCopied : copy.gwCopy}
+                      </button>
+                      {gwConnectPanel.agentId === "claude" && (
+                        <button className="cfg-btn cfg-btn-primary" disabled={gwConnectPanel.loading} onClick={onConnectClaude}>
+                          {copy.gwOneClick}
+                        </button>
+                      )}
+                      <button className="cfg-btn" onClick={() => setGwConnectPanel(null)}>✕</button>
+                    </div>
+                    {gwConnectPanel.loading ? (
+                      <div className="gw-connect-loading">…</div>
+                    ) : gwConnectPanel.snippet ? (
+                      <pre className="gw-connect-pre">{gwConnectPanel.snippet}</pre>
+                    ) : (
+                      <div className="cfg-msg">{copy.gwNoSnippet}</div>
+                    )}
+                    {gwConnectPanel.msg && <div className="cfg-msg">{gwConnectPanel.msg}</div>}
                   </div>
                 )}
 
@@ -1009,11 +1086,21 @@ export function AgentDetail({
         .gw-table th, .gw-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border-color); }
         .gw-table th { color: var(--text-tertiary); font-weight: 500; }
         .gw-method { color: var(--text-tertiary); font-size: 11px; }
-        .gw-level { text-align: right; }
+        .gw-level { text-align: right; white-space: nowrap; }
+        .gw-level .gw-badge { margin-right: 6px; }
         .gw-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; }
         .gw-badge.connectable { background: #dcfce7; color: #15803d; }
         .gw-badge.experimental { background: #fef9c3; color: #a16207; }
         .gw-badge.unsupported { background: #fee2e2; color: #b91c1c; }
+        .gw-connect-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+        .gw-connect-tools .cfg-btn { padding: 4px 10px; font-size: 12px; }
+        .cfg-btn { cursor: pointer; border: 1px solid var(--border-color, #d0d7de); background: var(--bg, #fff); color: inherit; border-radius: 6px; }
+        .cfg-btn:hover:not(:disabled) { border-color: var(--accent, #0969da); color: var(--accent, #0969da); }
+        .cfg-btn:disabled { opacity: .5; cursor: not-allowed; }
+        .cfg-btn-primary { background: var(--accent, #0969da); border-color: var(--accent, #0969da); color: #fff; }
+        .cfg-btn-primary:hover:not(:disabled) { background: #0550ae; color: #fff; }
+        .gw-connect-pre { background: var(--code-bg, #0d1117); color: var(--code-fg, #e6edf3); padding: 10px 12px; border-radius: 8px; font-size: 11px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; margin: 0 0 8px; }
+        .gw-connect-loading { color: var(--text-tertiary); padding: 8px 0; }
         .gw-bars { display: flex; align-items: flex-end; gap: 2px; height: 44px; }
         .gw-bar-col { flex: 1; display: flex; align-items: flex-end; justify-content: center; }
         .gw-bar { width: 100%; max-width: 10px; background: var(--accent-color, #6366f1); border-radius: 2px 2px 0 0; }
