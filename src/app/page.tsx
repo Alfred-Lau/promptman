@@ -8,7 +8,8 @@ import PromptVersionList from "@/components/PromptVersionList";
 import AgentSkillList from "@/components/AgentSkillList";
 import AgentSkillForm from "@/components/AgentSkillForm";
 import SkillPackagePanel from "@/components/SkillPackagePanel";
-import AgentIcon, { agentIconColorClass, isKnownAgentIcon } from "@/components/AgentIcon";
+import SkillInstallDialog from "@/components/SkillInstallDialog";
+import type { SkillInstallSource } from "../../electron/shared/skillInstall";
 import RemoteSkillInstallPanel from "@/components/RemoteSkillInstallPanel";
 import { buildNpxSkillsAddCommand, formatSkillSourceLabel } from "@/lib/skillInstall";
 import Market from "@/components/Market";
@@ -28,7 +29,7 @@ import { extractVariables, fillTemplate } from "@/lib/promptVariables";
 import { AuthLoginPage } from "@/modules/auth";
 import type { AuthProvider, EmailLoginPayload, EmailRegisterPayload, AuthUser } from "@/modules/auth";
 import type { PromptMetadata, AgentSkillMetadata, LibraryItem, TagDefinition } from "@/lib/seekdb/types";
-import type { CloudLibraryFolder, InstallableAgentInfo } from "@/lib/seekdb/api";
+import type { CloudLibraryFolder } from "@/lib/seekdb/api";
 import { libraryAPI, tagAPI, agentSkillAPI, promptAPI } from "@/lib/seekdb/api";
 import { buildLibrarySkillExport } from "@/lib/skillExport";
 import { useLocale } from "@/lib/i18n";
@@ -2733,8 +2734,8 @@ function AgentSkillView({
   const [copied, setCopied] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [installOpen, setInstallOpen] = useState(false);
-  const [agents, setAgents] = useState<InstallableAgentInfo[]>([]);
-  const [agentsLoading, setAgentsLoading] = useState(false);
+  const [installSource, setInstallSource] = useState<SkillInstallSource | null>(null);
+  const [installSourceError, setInstallSourceError] = useState<string | null>(null);
 
   useEffect(() => {
     loadSkill();
@@ -2757,16 +2758,13 @@ function AgentSkillView({
   const openInstallModal = async () => {
     if (!skill) return;
     setInstallOpen(true);
-    setAgentsLoading(true);
+    setInstallSource(null);
+    setInstallSourceError(null);
     try {
-      const { agentSkillAPI } = await import("@/lib/seekdb/api");
-      const list = await agentSkillAPI.listInstallableAgents();
-      setAgents(list);
+      const payload = await buildExportPayload();
+      if (payload) setInstallSource({ ...payload, version: String(skill.version) });
     } catch (err) {
-      setError(err instanceof Error ? err.message : pv.errorLoad);
-      setTimeout(() => setError(null), 3000);
-    } finally {
-      setAgentsLoading(false);
+      setInstallSourceError(err instanceof Error ? err.message : pv.errorLoad);
     }
   };
 
@@ -2788,35 +2786,6 @@ function AgentSkillView({
       category: skill.category,
     });
     return { folderName, files, skillId: skill.skillId };
-  };
-
-  const handleInstallToAgent = async (agentId: string) => {
-    if (!skill) return;
-    try {
-      setInstalling(true);
-      setInstallSuccess(null);
-      const payload = await buildExportPayload();
-      if (!payload) return;
-      const { agentSkillAPI } = await import("@/lib/seekdb/api");
-      const installedPath = await agentSkillAPI.installToAgent({
-        agentId,
-        folderName: payload.folderName,
-        files: payload.files,
-        skillId: payload.skillId,
-      });
-      setInstallSuccess(
-        typeof installedPath === "string"
-          ? installedPath
-          : installedPath.skillDir
-      );
-      setInstallOpen(false);
-      setTimeout(() => setInstallSuccess(null), 4000);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : pv.errorExport);
-      setTimeout(() => setError(null), 3000);
-    } finally {
-      setInstalling(false);
-    }
   };
 
   const handleExportToFolder = async () => {
@@ -2950,7 +2919,7 @@ function AgentSkillView({
             </button>
           )}
           <button onClick={openInstallModal} className="btn btn-export" disabled={installing} title={pv.installSkill}>
-            <Package size={16} /> {installing ? pv.installingSkill : pv.installSkill}
+            <Package size={16} /> {installing ? pv.installingSkill : locale === 'zh' ? '安装到 Agents' : 'Install to Agents'}
           </button>
           <button
             onClick={() => {
@@ -2980,13 +2949,12 @@ function AgentSkillView({
       )}
 
       {installOpen && (
-        <InstallSkillModal
+        <SkillInstallDialog
           skillName={skill.name}
-          agents={agents}
-          loading={agentsLoading}
-          installing={installing}
-          onInstallToAgent={handleInstallToAgent}
-          onExportToFolder={handleExportToFolder}
+          source={installSource}
+          sourceError={installSourceError}
+          exporting={installing}
+          onExport={handleExportToFolder}
           onClose={closeInstallModal}
         />
       )}
@@ -3409,467 +3377,6 @@ function AgentSkillView({
 
         .error-message {
           color: var(--danger-color);
-        }
-      `}</style>
-    </div>
-  );
-}
-
-function AgentEntryIcon({ agentId, size }: { agentId: string; size: number }) {
-  const known = isKnownAgentIcon(agentId);
-  const colorClass = agentIconColorClass(agentId);
-  return (
-    <div className={`install-agent-icon${colorClass ? ` ${colorClass}` : ""}`}>
-      {known ? <AgentIcon agentId={agentId} size={size} /> : <Package size={size} />}
-    </div>
-  );
-}
-
-// 「安装 Skill」弹层组件：选择本地已安装的 AI 工具 或 导出到指定文件夹
-function InstallSkillModal({
-  skillName,
-  agents,
-  loading,
-  installing,
-  onInstallToAgent,
-  onExportToFolder,
-  onClose,
-}: {
-  skillName: string;
-  agents: InstallableAgentInfo[];
-  loading: boolean;
-  installing: boolean;
-  onInstallToAgent: (agentId: string) => void;
-  onExportToFolder: () => void;
-  onClose: () => void;
-}) {
-  const { t } = useLocale();
-  const pv = t.pageViews;
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !installing) onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [installing, onClose]);
-
-  const installedAgents = agents.filter((a) => a.installed);
-  const otherAgents = agents.filter((a) => !a.installed);
-  const noneDetected = !loading && installedAgents.length === 0;
-
-  return (
-    <div
-      className="install-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !installing) onClose();
-      }}
-    >
-      <div className="install-modal">
-        <div className="install-modal-header">
-          <div>
-            <h2>{pv.installDialogTitle}</h2>
-            <p className="install-modal-subtitle">
-              <span className="install-modal-skill">{skillName}</span>
-              <span className="install-modal-sep">·</span>
-              <span>{pv.installDialogDesc}</span>
-            </p>
-          </div>
-          <button
-            type="button"
-            className="install-modal-close"
-            onClick={onClose}
-            disabled={installing}
-            aria-label={pv.installCancel}
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="install-modal-body">
-          {loading ? (
-            <div className="install-modal-loading">Loading...</div>
-          ) : (
-            <>
-              {installedAgents.length > 0 && (
-                <ul className="install-agent-list">
-                  {installedAgents.map((a) => (
-                    <li key={a.id}>
-                      <button
-                        type="button"
-                        className="install-agent-item"
-                        onClick={() => onInstallToAgent(a.id)}
-                        disabled={installing}
-                      >
-                        <AgentEntryIcon agentId={a.id} size={18} />
-                        <div className="install-agent-main">
-                          <div className="install-agent-name">
-                            {a.name}
-                            <span className="install-agent-badge detected">
-                              {pv.installAgentInstalled}
-                            </span>
-                          </div>
-                          <div className="install-agent-path" title={a.skillsPath}>
-                            {a.skillsPath}
-                          </div>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              {noneDetected && (
-                <div className="install-empty">{pv.installNoAgentDetected}</div>
-              )}
-
-              <div className="install-divider" role="separator" />
-
-              <ul className="install-agent-list">
-                <li>
-                  <button
-                    type="button"
-                    className="install-agent-item folder"
-                    onClick={onExportToFolder}
-                    disabled={installing}
-                  >
-                    <div className="install-agent-icon folder-icon">
-                      <FolderOpen size={18} />
-                    </div>
-                    <div className="install-agent-main">
-                      <div className="install-agent-name">
-                        {pv.installExportToFolder}
-                      </div>
-                      <div className="install-agent-path">
-                        {pv.installExportToFolderDesc}
-                      </div>
-                    </div>
-                  </button>
-                </li>
-              </ul>
-
-              {otherAgents.length > 0 && (
-                <details className="install-other">
-                  <summary>
-                    <span>{pv.installAgentNotInstalled}</span>
-                    <span className="install-other-count">
-                      ({otherAgents.length})
-                    </span>
-                  </summary>
-                  <ul className="install-agent-list compact">
-                    {otherAgents.map((a) => (
-                      <li key={a.id}>
-                        <button
-                          type="button"
-                          className="install-agent-item muted"
-                          onClick={() => onInstallToAgent(a.id)}
-                          disabled={installing}
-                        >
-                          <AgentEntryIcon agentId={a.id} size={16} />
-                          <div className="install-agent-main">
-                            <div className="install-agent-name">
-                              {a.name}
-                              <span className="install-agent-badge">
-                                {pv.installAgentNotInstalled}
-                              </span>
-                            </div>
-                            <div className="install-agent-path" title={a.skillsPath}>
-                              {a.skillsPath}
-                            </div>
-                          </div>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-
-      <style jsx>{`
-        .install-modal-backdrop {
-          position: fixed;
-          inset: 0;
-          background: rgba(0, 0, 0, 0.6);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          z-index: 1000;
-          padding: 1.5rem;
-          animation: fadeIn 0.18s ease;
-        }
-
-        .install-modal {
-          width: 100%;
-          max-width: 560px;
-          max-height: 85vh;
-          background: var(--bg-app, #0f0f12);
-          border: 1px solid var(--border-light, rgba(255, 255, 255, 0.1));
-          border-radius: var(--radius-xl, 16px);
-          box-shadow: var(--shadow-lg, 0 24px 60px rgba(0, 0, 0, 0.4));
-          display: flex;
-          flex-direction: column;
-          overflow: hidden;
-          animation: slideUp 0.22s ease;
-        }
-
-        .install-modal-header {
-          display: flex;
-          align-items: flex-start;
-          justify-content: space-between;
-          gap: 1rem;
-          padding: 1.1rem 1.25rem;
-          border-bottom: 1px solid var(--border-color);
-        }
-
-        .install-modal-header h2 {
-          margin: 0 0 0.35rem 0;
-          font-size: 1rem;
-          font-weight: 600;
-          color: var(--text-primary);
-        }
-
-        .install-modal-subtitle {
-          margin: 0;
-          font-size: 0.78rem;
-          color: var(--text-tertiary);
-          display: flex;
-          align-items: center;
-          gap: 0.45rem;
-          flex-wrap: wrap;
-        }
-
-        .install-modal-skill {
-          color: var(--text-secondary);
-          font-weight: 500;
-        }
-
-        .install-modal-sep {
-          opacity: 0.5;
-        }
-
-        .install-modal-close {
-          background: transparent;
-          border: 1px solid transparent;
-          color: var(--text-tertiary);
-          width: 32px;
-          height: 32px;
-          border-radius: var(--radius-md);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          transition: all var(--transition-normal);
-        }
-
-        .install-modal-close:hover:not(:disabled) {
-          background: var(--bg-item-hover);
-          color: var(--text-primary);
-          border-color: var(--border-color);
-        }
-
-        .install-modal-close:disabled {
-          opacity: 0.4;
-          cursor: not-allowed;
-        }
-
-        .install-modal-body {
-          padding: 0.75rem 0.75rem 1rem 0.75rem;
-          overflow-y: auto;
-        }
-
-        .install-modal-loading {
-          padding: 1.5rem;
-          text-align: center;
-          color: var(--text-secondary);
-          animation: pulse-soft 1.5s ease infinite;
-        }
-
-        .install-agent-list {
-          list-style: none;
-          margin: 0;
-          padding: 0;
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-
-        .install-agent-list.compact {
-          margin-top: 6px;
-        }
-
-        .install-agent-item {
-          width: 100%;
-          display: flex;
-          align-items: center;
-          gap: 0.8rem;
-          padding: 0.7rem 0.85rem;
-          background: transparent;
-          border: 1px solid transparent;
-          border-radius: var(--radius-lg);
-          color: var(--text-primary);
-          cursor: pointer;
-          text-align: left;
-          transition: all var(--transition-normal);
-        }
-
-        .install-agent-item:hover:not(:disabled) {
-          background: var(--bg-item-hover);
-          border-color: var(--border-light);
-        }
-
-        .install-agent-item:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-        }
-
-        .install-agent-item.muted .install-agent-name {
-          color: var(--text-secondary);
-        }
-
-        .install-agent-icon {
-          width: 36px;
-          height: 36px;
-          border-radius: var(--radius-md);
-          background: rgba(99, 102, 241, 0.12);
-          color: var(--accent-color, #818cf8);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-        }
-
-        .install-agent-icon.folder-icon {
-          background: rgba(34, 197, 94, 0.12);
-          color: #22c55e;
-        }
-
-        .agent-ic-claude {
-          background: rgba(217, 119, 87, 0.15);
-        }
-
-        .agent-ic-gemini {
-          background: rgba(142, 117, 178, 0.15);
-        }
-
-        .agent-ic-trae {
-          background: rgba(50, 240, 140, 0.12);
-        }
-
-        .agent-ic-kiro {
-          background: rgba(144, 70, 255, 0.16);
-        }
-
-        .install-agent-main {
-          flex: 1;
-          min-width: 0;
-        }
-
-        .install-agent-name {
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-          font-size: 0.88rem;
-          font-weight: 600;
-          color: var(--text-primary);
-        }
-
-        .install-agent-badge {
-          font-size: 0.65rem;
-          font-weight: 500;
-          padding: 2px 7px;
-          border-radius: var(--radius-full);
-          background: var(--bg-glass);
-          border: 1px solid var(--border-color);
-          color: var(--text-tertiary);
-          letter-spacing: 0.04em;
-          text-transform: uppercase;
-        }
-
-        .install-agent-badge.detected {
-          background: rgba(34, 197, 94, 0.12);
-          color: #22c55e;
-          border-color: rgba(34, 197, 94, 0.25);
-        }
-
-        .install-agent-path {
-          margin-top: 2px;
-          font-size: 0.72rem;
-          color: var(--text-tertiary);
-          font-family: 'SF Mono', ui-monospace, monospace;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-
-        .install-divider {
-          height: 1px;
-          background: var(--border-color);
-          margin: 8px 6px;
-          opacity: 0.6;
-        }
-
-        .install-empty {
-          padding: 0.8rem 0.85rem;
-          font-size: 0.8rem;
-          color: var(--text-tertiary);
-          background: var(--bg-glass);
-          border: 1px dashed var(--border-color);
-          border-radius: var(--radius-lg);
-          margin: 4px 2px;
-        }
-
-        .install-other {
-          margin-top: 8px;
-        }
-
-        .install-other > summary {
-          list-style: none;
-          cursor: pointer;
-          padding: 0.5rem 0.85rem;
-          font-size: 0.75rem;
-          font-weight: 600;
-          color: var(--text-tertiary);
-          text-transform: uppercase;
-          letter-spacing: 0.08em;
-          display: flex;
-          align-items: center;
-          gap: 0.4rem;
-          border-radius: var(--radius-md);
-          transition: all var(--transition-normal);
-        }
-
-        .install-other > summary::-webkit-details-marker {
-          display: none;
-        }
-
-        .install-other > summary:hover {
-          color: var(--text-secondary);
-          background: var(--bg-item-hover);
-        }
-
-        .install-other-count {
-          opacity: 0.6;
-          font-weight: 500;
-        }
-
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-
-        @keyframes slideUp {
-          from { opacity: 0; transform: translateY(8px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-
-        @keyframes pulse-soft {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.55; }
         }
       `}</style>
     </div>

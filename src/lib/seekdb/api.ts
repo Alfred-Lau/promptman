@@ -960,6 +960,20 @@ export const agentSkillAPI = {
   /**
    * 查询本机已知 AI Agent 的安装信息（用于「安装 Skill」弹层）
    */
+  async previewBatchInstall(source: import('../../../electron/shared/skillInstall').SkillInstallSource, agentIds: string[]) {
+    checkElectron()
+    const result = await getElectronAPI().invoke('skill:previewBatchInstall', { source, agentIds }) as ApiResponse<import('../../../electron/shared/skillInstall').SkillInstallPreview>
+    if (!result.success || !result.data) throw new Error(result.error || 'Installation preview failed')
+    return result.data
+  },
+
+  async applyBatchTarget(request: import('../../../electron/shared/skillInstall').SkillInstallRequest) {
+    checkElectron()
+    const result = await getElectronAPI().invoke('skill:applyBatchTarget', request) as ApiResponse<import('../../../electron/shared/skillInstall').SkillInstallResult>
+    if (!result.success || !result.data) throw new Error(result.error || 'Installation failed')
+    return result.data
+  },
+
   async listInstallableAgents(): Promise<InstallableAgentInfo[]> {
     checkElectron()
     const result = await getElectronAPI().invoke(

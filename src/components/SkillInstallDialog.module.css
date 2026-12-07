@@ -1,0 +1,45 @@
+.backdrop { position: fixed; inset: 0; z-index: 1000; background: #0008; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.dialog { --text-secondary: color-mix(in srgb, var(--text-primary) 72%, transparent); width: 620px; max-width: 100%; max-height: min(800px, 90vh); display: flex; flex-direction: column; background: var(--bg-sidebar); background: rgb(from var(--bg-app) r g b / 1); color: var(--text-primary); border: 1px solid var(--border-light); border-radius: 16px; box-shadow: var(--shadow-lg); outline: none; font-size: 13px; overflow: hidden; }
+.header { display: flex; justify-content: space-between; align-items: flex-start; padding: 22px 24px 18px; border-bottom: 1px solid var(--border-color); }
+.header h2 { margin: 0 0 8px; font-size: 19px; font-weight: 650; }
+.header p { margin: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.dialog button, .dialog select { font: inherit; border: 1px solid var(--border-light); border-radius: 7px; color: var(--text-primary); background: var(--bg-elevated); padding: 8px 12px; cursor: pointer; }
+.dialog button:hover:not(:disabled) { background: var(--bg-item-hover); }
+.dialog button:disabled { opacity: .45; cursor: not-allowed; }
+.dialog input { accent-color: var(--accent-color); width: 16px; height: 16px; flex-shrink: 0; margin: 0; }
+.dialog :is(button, input, select, summary):focus-visible { outline: 2px solid var(--accent-color); outline-offset: 3px; }
+.dialog .close { background: transparent; border: 0; padding: 3px; }
+.body { padding: 18px 20px; overflow-y: auto; min-height: 0; }
+.description { margin: 0 4px 20px; color: var(--text-secondary); line-height: 1.6; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 4px 14px; font-size: 12px; }
+.toolbar label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.toolbar > span { color: var(--text-secondary); white-space: nowrap; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.row { border: 1px solid var(--border-color); border-radius: 9px; overflow: hidden; }
+.selected { border-color: var(--border-focus); background: var(--accent-muted); }
+.choice { display: flex; align-items: center; gap: 12px; padding: 14px 12px; cursor: pointer; }
+.agent { flex: 1; min-width: 0; }
+.agent strong { font-size: 13px; font-weight: 600; }
+.path { display: block; font: 11px/1.6 ui-monospace, monospace; color: var(--text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 5px; }
+.status { display: flex; align-items: center; gap: 5px; color: var(--text-secondary); font-size: 11px; flex-shrink: 0; }
+.warning { color: color-mix(in srgb, var(--warning-color) 65%, var(--text-primary)); }
+.hint, .error { margin: 8px 12px 12px; line-height: 1.6; font-size: 12px; overflow-wrap: anywhere; }
+.hint { color: var(--text-secondary); }
+.error { color: var(--danger-color); }
+.conflict { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--border-color); padding: 10px 12px; font-size: 12px; }
+.conflict > span { color: var(--text-secondary); }
+.links { display: flex; gap: 12px; padding: 0 12px 12px 40px; }
+.dialog .links button, .dialog .link { display: inline-flex; align-items: center; gap: 5px; background: transparent; border: 0; padding: 4px; color: var(--text-secondary); font-size: 12px; }
+.other { margin-top: 18px; }
+.other summary { padding: 8px 4px; color: var(--text-secondary); cursor: pointer; }
+.other .list { margin-top: 8px; }
+.footer { flex-shrink: 0; padding: 14px 20px 18px; border-top: 1px solid var(--border-color); }
+.footer > p { margin: 0 0 12px; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.dialog .primary { background: var(--accent-color); color: white; border-color: transparent; }
+.dialog .primary:hover:not(:disabled) { background: var(--accent-hover); }
+.spinner { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+@media (max-width: 600px) { .backdrop { padding: 12px; } .choice { flex-wrap: wrap; } .status { margin-left: 28px; } .conflict { align-items: flex-start; flex-direction: column; } .body { padding: 14px; } .footer { padding: 14px; } .toolbar { flex-wrap: wrap; } }

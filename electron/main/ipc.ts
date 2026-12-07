@@ -3,6 +3,8 @@ import { mkdir, writeFile, rm, readFile, cp, readdir } from "fs/promises";
 import { existsSync } from "fs";
 import { join } from "path";
 import { appendIPCApiLog } from "./appErrorLog";
+import { createSkillBatchInstaller } from "./skillBatchInstall";
+import type { SkillInstallSource, SkillInstallRequest } from "../shared/skillInstall";
 import { polishPrompt } from "./aiPolish";
 import { polishRulesFile } from "./aiPolish";
 import {
@@ -1382,6 +1384,37 @@ export function setupIPC(): void {
       await writeFile(filePath, file.content, "utf-8");
     }
   };
+
+  const batchInstaller = createSkillBatchInstaller({
+    getAgent: getInstallableAgent,
+    writeSource: (dir, source) => writeSkillTo(dir, source.files, source.skillId),
+    record: async (result, source) => {
+      await recordDistribution({
+        agentId: result.agentId,
+        skillId: source.skillId ?? "",
+        folderName: source.folderName,
+        skillDir: result.skillDir,
+        status: "applied",
+        sourceRef: source.skillId ?? "",
+        backupDir: result.backupDir,
+        toolType: "skill",
+        version: source.version,
+        checksum: await computeDirChecksum(result.skillDir),
+        targetScope: "global",
+      });
+    },
+  });
+  ipcMain.handle("skill:previewBatchInstall", async (_event, args: { source: SkillInstallSource; agentIds: string[] }) => {
+    try {
+      return { success: true, data: await batchInstaller.preview(args.source, args.agentIds) };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  ipcMain.handle("skill:applyBatchTarget", async (_event, args: SkillInstallRequest) => {
+    const result = await batchInstaller.install(args);
+    return { success: true, data: result };
+  });
 
   // 导出 Skill 为文件夹 (SKILL.md 标准结构；有技能包时导出完整目录树)
   ipcMain.handle(
