@@ -67,8 +67,9 @@ jobs:
         run: pnpm install
         env:
           # 跳过 onnxruntime-node 的 CUDA EP 下载：桌面端在 macOS/Windows 上
-          # 走 CPU/CoreML，不需要 CUDA，且 Linux 上该 NuGet 制品会 404
+          # 走 CPU/CoreML，不需要 CUDA。两个变量名分别对应 1.24 与 1.21 两代 install.js
           ONNXRUNTIME_NODE_INSTALL: skip
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 
       - name: Build Next.js
         run: pnpm build:next
@@ -116,8 +117,9 @@ jobs:
         run: pnpm install
         env:
           # 跳过 onnxruntime-node 的 CUDA EP 下载：桌面端在 macOS/Windows 上
-          # 走 CPU/CoreML，不需要 CUDA，且 Linux 上该 NuGet 制品会 404
+          # 走 CPU/CoreML，不需要 CUDA。两个变量名分别对应 1.24 与 1.21 两代 install.js
           ONNXRUNTIME_NODE_INSTALL: skip
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 
       - name: Build Next.js
         run: pnpm build:next
