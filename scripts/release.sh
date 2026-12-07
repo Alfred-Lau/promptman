@@ -57,7 +57,7 @@ fi
 if git ls-remote --exit-code --tags origin "v${VERSION}" >/dev/null 2>&1; then
   die "远端已存在 tag v${VERSION}"
 fi
-ok "工作区干净，分支 $BRANCH，tag v${VERSION} 未被占用"
+ok "工作区干净，分支 ${BRANCH}，tag v${VERSION} 未被占用"
 
 step "2/7 读取三端当前版本"
 DESKTOP_VER="$(node -p "require('./package.json').version")"
@@ -80,7 +80,7 @@ printf '  %-14s %s → %s\n' "CLI" "$CLI_VER" "$VERSION"
 printf '  %-14s %s → %s\n' "浏览器插件" "$EXT_VER" "$VERSION"
 
 if [[ "$DESKTOP_VER" == "$VERSION" && "$CLI_VER" == "$VERSION" ]]; then
-  warn "三端版本已经是 $VERSION，将只打 tag 不产生版本提交"
+  warn "三端版本已经是 ${VERSION}，将只打 tag 不产生版本提交"
   NEEDS_COMMIT=0
 else
   NEEDS_COMMIT=1
