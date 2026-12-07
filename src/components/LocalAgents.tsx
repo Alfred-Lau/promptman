@@ -657,24 +657,64 @@ export function AgentDetail({
         {actionError && <p className="agent-error">{actionError}</p>}
 
         {tab === "overview" && (
-          <div className="agent-panel">
-            <p className="agent-muted">{agent.installed ? copy.installedHint : copy.notInstalledHint}</p>
-            <dl className="agent-summary">
-              <div><dt>{copy.pathLabel}</dt><dd>{agent.parentPath}</dd></div>
-              <div><dt>{copy.skillsDir}</dt><dd>{agent.skillsDirExists ? copy.present : copy.missing}</dd></div>
-              <div><dt>{copy.skills}</dt><dd>{copy.skillCount(owned.length)}</dd></div>
-              <div><dt>{copy.rules}</dt><dd>{rulesFiles.length}</dd></div>
-              <div><dt>{copy.gateway}</dt><dd>{copy.gatewayNotReady}</dd></div>
-            </dl>
+          <div className="agent-panel agent-overview">
+            <div className={`ov-status ${agent.installed ? "is-ok" : "is-off"}`}>
+              <span className="ov-status-dot" aria-hidden />
+              <div className="ov-status-text">
+                <strong>{agent.installed ? copy.installed : copy.notInstalled}</strong>
+                <small>{agent.installed ? copy.installedHint : copy.notInstalledHint}</small>
+              </div>
+            </div>
+
+            <div className="ov-metrics">
+              <button type="button" className="ov-metric" onClick={() => onTab("skills")}>
+                <span className="ov-metric-icon"><Grid3x3 size={15} /></span>
+                <span className="ov-metric-value">{owned.length}</span>
+                <span className="ov-metric-label">{copy.skills}</span>
+              </button>
+              <button type="button" className="ov-metric" onClick={() => onTab("rules")}>
+                <span className="ov-metric-icon"><ShieldCheck size={15} /></span>
+                <span className="ov-metric-value">{rulesFiles.length}</span>
+                <span className="ov-metric-label">{copy.rules}</span>
+              </button>
+              <button type="button" className="ov-metric is-off" disabled>
+                <span className="ov-metric-icon"><Plug size={15} /></span>
+                <span className="ov-metric-value is-text">{copy.gatewayNotReady}</span>
+                <span className="ov-metric-label">{copy.gateway}</span>
+              </button>
+            </div>
+
+            <div className="ov-paths">
+              <div className="ov-path-row">
+                <div className="ov-path-main">
+                  <small>{copy.pathLabel}</small>
+                  <code title={agent.parentPath}>{agent.parentPath}</code>
+                </div>
+                <button type="button" className="ov-path-action" onClick={() => void copyPath(agent.parentPath)}>
+                  <Copy size={13} />
+                  {copied ? copy.copied : copy.copyPath}
+                </button>
+              </div>
+              <div className="ov-path-row">
+                <div className="ov-path-main">
+                  <small>{copy.skillsDir}</small>
+                  <span className={`ov-pill ${agent.skillsDirExists ? "is-ok" : "is-off"}`}>
+                    {agent.skillsDirExists ? copy.present : copy.missing}
+                  </span>
+                </div>
+                <button type="button" className="ov-path-action" onClick={() => void openPath(agent.parentPath)} disabled={!agent.installed}>
+                  <FolderOpen size={13} />
+                  {copy.openFolder}
+                </button>
+              </div>
+            </div>
+
             <div className="agent-quick">
               <button type="button" className="agent-primary" onClick={() => onTab("skills")}>
-                {copy.distribute}
+                {copy.installSkill}
               </button>
               <button type="button" className="agent-ghost" onClick={() => onTab("config")}>
                 {copy.config}
-              </button>
-              <button type="button" className="agent-ghost" disabled onClick={() => onTab("gateway")}>
-                {copy.gateway}
               </button>
             </div>
           </div>
@@ -1088,9 +1128,37 @@ export function AgentDetail({
         }
         .agent-detail-body { flex: 1; min-height: 0; overflow: auto; }
         .agent-panel { padding: 14px 20px 28px; }
-        .agent-summary { margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
-        .agent-summary dt { font-size: 11px; color: var(--text-tertiary); }
-        .agent-summary dd { margin: 2px 0 0; font-size: 13px; word-break: break-all; }
+        .agent-overview { display: flex; flex-direction: column; gap: 14px; padding-top: 16px; }
+        .ov-status { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-item, rgba(255,255,255,0.02)); }
+        .ov-status.is-ok { border-color: rgba(16,185,129,0.28); background: rgba(16,185,129,0.07); }
+        .ov-status.is-off { border-color: rgba(244,63,94,0.26); background: rgba(244,63,94,0.06); }
+        .ov-status-dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; background: var(--text-tertiary); }
+        .ov-status.is-ok .ov-status-dot { background: var(--success-color); box-shadow: 0 0 0 3px rgba(16,185,129,0.18); }
+        .ov-status.is-off .ov-status-dot { background: var(--danger-color); box-shadow: 0 0 0 3px rgba(244,63,94,0.16); }
+        .ov-status-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .ov-status-text strong { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+        .ov-status-text small { font-size: 11.5px; line-height: 1.5; color: var(--text-secondary); }
+        .ov-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+        .ov-metric { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-card); text-align: left; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+        .ov-metric:hover:not(:disabled) { border-color: rgba(99,102,241,0.4); background: rgba(99,102,241,0.06); }
+        .ov-metric:disabled { cursor: default; opacity: 1; }
+        .ov-metric-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; background: rgba(99,102,241,0.12); color: var(--accent-color); }
+        .ov-metric.is-off .ov-metric-icon { background: rgba(255,255,255,0.05); color: var(--text-tertiary); }
+        .ov-metric-value { font-size: 20px; font-weight: 650; line-height: 1.15; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+        .ov-metric-value.is-text { font-size: 12.5px; font-weight: 500; color: var(--text-tertiary); padding: 4px 0; }
+        .ov-metric-label { font-size: 11px; color: var(--text-tertiary); }
+        .ov-paths { display: flex; flex-direction: column; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
+        .ov-path-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; background: var(--bg-item, rgba(255,255,255,0.02)); }
+        .ov-path-row + .ov-path-row { border-top: 1px solid var(--border-color); }
+        .ov-path-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+        .ov-path-main small { font-size: 11px; color: var(--text-tertiary); flex-shrink: 0; width: 62px; }
+        .ov-path-main code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ov-path-action { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; padding: 4px 8px; border: 1px solid var(--border-color); border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 11px; cursor: pointer; }
+        .ov-path-action:hover:not(:disabled) { color: var(--text-primary); border-color: rgba(255,255,255,0.16); }
+        .ov-path-action:disabled { opacity: 0.4; cursor: default; }
+        .ov-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-full); font-size: 11px; }
+        .ov-pill.is-ok { background: var(--success-muted); color: var(--success-color); }
+        .ov-pill.is-off { background: var(--danger-muted); color: var(--danger-color); }
         .agent-quick { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
         .agent-primary { background: var(--accent-color) !important; color: #fff !important; border-color: transparent !important; }
         .agent-ghost { background: transparent !important; }
