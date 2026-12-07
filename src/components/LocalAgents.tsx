@@ -721,42 +721,62 @@ export function AgentDetail({
         )}
 
         {tab === "skills" && (
-          <div className="agent-panel">
-            <div className="dist-bar">
-              <span className="dist-note">{copy.skillCount(owned.length)}</span>
-              <span className="dist-hint">{copy.distributeHint}</span>
+          <div className="agent-panel agent-overview">
+            <div className="sec-head">
+              <h4>{copy.skills}</h4>
+              <span className="ov-pill is-ok">{owned.length}</span>
+              <span className="sec-hint">{copy.distributeHint}</span>
+              <button type="button" className="agent-primary sec-action" onClick={() => setPickerOpen((open) => !open)}>
+                {pickerOpen ? copy.cancelEdit : copy.installSkill}
+              </button>
             </div>
+
             {owned.length === 0 ? (
-              <p className="agent-muted">{copy.noSkills}</p>
+              <div className="empty-block">
+                <Grid3x3 size={22} />
+                <p>{copy.noSkills}</p>
+                <button type="button" className="agent-primary" onClick={() => setPickerOpen(true)}>
+                  {copy.installSkill}
+                </button>
+              </div>
             ) : (
               <ul className="agent-files">
                 {owned.map((skill) => (
                   <li key={skill.id}>
                     <button type="button" className="agent-file-row" onClick={() => onOpenSkill(skill.id)}>
-                      <span className="agent-file-main"><strong>{skill.name}</strong><small>{skill.sourcePath}</small></span>
+                      <span className="file-glyph"><Grid3x3 size={14} /></span>
+                      <span className="agent-file-main">
+                        <strong>{skill.name}</strong>
+                        <small title={skill.sourcePath ?? undefined}>{skill.sourcePath}</small>
+                      </span>
                       <span className="agent-file-action">{copy.openSkill}</span>
                     </button>
                   </li>
                 ))}
               </ul>
             )}
-            <div className="agent-quick">
-              <button type="button" className="agent-primary" onClick={() => setPickerOpen((open) => !open)}>
-                {copy.installSkill}
-              </button>
-            </div>
+
             {pickerOpen && (
               <div className="agent-picker">
-                <p>{copy.installPick}</p>
-                {librarySkills.length === 0 && <p className="agent-muted">{copy.noLibrarySkills}</p>}
-                {librarySkills.map((skill) => (
-                  <button key={skill.id} type="button" disabled={installingId === skill.id} onClick={() => void installSkill(skill)}>
-                    {installingId === skill.id ? copy.installing : skill.name}
-                  </button>
-                ))}
-                {installMessage && <p className="agent-ok">{copy.installedTo} {installMessage}</p>}
+                <div className="picker-head">
+                  <strong>{copy.installPick}</strong>
+                  <button type="button" className="ov-path-action" onClick={() => setPickerOpen(false)}>✕</button>
+                </div>
+                {librarySkills.length === 0 ? (
+                  <p className="agent-muted">{copy.noLibrarySkills}</p>
+                ) : (
+                  <div className="picker-grid">
+                    {librarySkills.map((skill) => (
+                      <button key={skill.id} type="button" disabled={installingId === skill.id} onClick={() => void installSkill(skill)}>
+                        {installingId === skill.id ? copy.installing : skill.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {installMessage && <p className="picker-ok"><ShieldCheck size={12} />{copy.installedTo} {installMessage}</p>}
               </div>
             )}
+
             {confirmSkill && (
               <div className="agent-confirm">
                 <strong>{copy.conflictTitle}</strong>
@@ -777,6 +797,10 @@ export function AgentDetail({
         {tab === "rules" && (
           <div className="agent-rules">
             <div className="cfg-list">
+              <div className="cfg-list-head">
+                <h4>{copy.rules}</h4>
+                <span className="cfg-count">{ruleFiles.length}</span>
+              </div>
               {ruleFiles.length === 0 ? (
                 <p className="agent-muted">{copy.noRules}</p>
               ) : (
@@ -787,9 +811,10 @@ export function AgentDetail({
                     className={`cfg-item${ruleOpen === file.absolutePath ? " active" : ""}`}
                     onClick={() => void openRule(file.absolutePath)}
                   >
+                    <span className={`cfg-dot ${file.exists ? "is-ok" : "is-off"}`} aria-hidden />
                     <span className="cfg-item-main">
                       <strong>{file.label}</strong>
-                      <small>{file.exists ? `${copy.present} · ${file.size}B` : copy.missing}</small>
+                      <small>{file.exists ? `${file.size} B` : copy.missing}</small>
                     </span>
                   </button>
                 ))
@@ -797,7 +822,10 @@ export function AgentDetail({
             </div>
             <div className="cfg-view">
               {!ruleOpen ? (
-                <p className="agent-muted">{copy.rulesHint}</p>
+                <div className="empty-block">
+                  <ShieldCheck size={22} />
+                  <p>{copy.rulesHint}</p>
+                </div>
               ) : ruleLoading ? (
                 <p className="agent-muted">…</p>
               ) : (
@@ -850,6 +878,10 @@ export function AgentDetail({
         {tab === "config" && (
           <div className="agent-config">
             <div className="cfg-list">
+              <div className="cfg-list-head">
+                <h4>{copy.config}</h4>
+                <span className="cfg-count">{configFiles.length}</span>
+              </div>
               {configFiles.length === 0 ? (
                 <p className="agent-muted">{copy.noConfig}</p>
               ) : (
@@ -861,14 +893,18 @@ export function AgentDetail({
                     disabled={!file.exists}
                     onClick={() => void openConfig(file.absolutePath)}
                   >
-                    <span className="cfg-item-main"><strong>{file.label}</strong><small>{file.exists ? copy.present : copy.missing}</small></span>
+                    <span className={`cfg-dot ${file.exists ? "is-ok" : "is-off"}`} aria-hidden />
+                    <span className="cfg-item-main"><strong>{file.label}</strong><small>{file.exists ? file.relativePath : copy.missing}</small></span>
                   </button>
                 ))
               )}
             </div>
             <div className="cfg-view">
               {!cfgOpen ? (
-                <p className="agent-muted">{copy.configHint}</p>
+                <div className="empty-block">
+                  <PencilLine size={22} />
+                  <p>{copy.configHint}</p>
+                </div>
               ) : cfgLoading ? (
                 <p className="agent-muted">…</p>
               ) : cfgData ? (
@@ -906,7 +942,7 @@ export function AgentDetail({
                   ) : (
                     <pre className="cfg-code">{desensitize(cfgData.content)}</pre>
                   )}
-                  <p className="cfg-meta">{cfgData.absolutePath} · {cfgData.size} B · {copy.readFailed ? "" : cfgData.modifiedAt.slice(0, 19).replace("T", " ")}</p>
+                  <p className="cfg-meta"><code>{cfgData.absolutePath}</code><span>{cfgData.size} B</span><span>{copy.readFailed ? "" : cfgData.modifiedAt.slice(0, 19).replace("T", " ")}</span></p>
                 </>
               ) : null}
             </div>
@@ -922,17 +958,17 @@ export function AgentDetail({
             ) : (
               <>
                 {/* 顶部指标卡 */}
-                <div className="cfg-toolbar gw-head">
-                  <span className="cfg-mounted">
-                    <Activity size={12} />
-                    {copy.gwHomeCard}
+                <div className="sec-head">
+                  <h4>{copy.gateway}</h4>
+                  <span className={`ov-pill ${gwSummary.enabled ? "is-ok" : "is-off"}`}>
+                    {gwSummary.enabled ? copy.gwConnected : copy.gatewayNotReady}
                   </span>
-                  <span className="cfg-msg">{!gwSummary.enabled ? copy.gwDisabledHint : copy.gwCmdHint}</span>
+                  <span className="sec-hint">{!gwSummary.enabled ? copy.gwDisabledHint : copy.gwCmdHint}</span>
                 </div>
                 <div className="gw-stats">
                   <div className="gw-stat">
                     <span className="ov-glyph" aria-hidden><Coins size={18} /></span>
-                    <div>
+                    <div className="gw-stat-text">
                       <strong>
                         {gwSummary.window.monthCost === null
                           ? "—"
@@ -943,14 +979,14 @@ export function AgentDetail({
                   </div>
                   <div className="gw-stat">
                     <span className="ov-glyph" aria-hidden><Activity size={18} /></span>
-                    <div>
+                    <div className="gw-stat-text">
                       <strong>{gwSummary.window.callCount}</strong>
                       <span>{copy.gwCalls}</span>
                     </div>
                   </div>
                   <div className="gw-stat">
                     <span className="ov-glyph" aria-hidden><ShieldCheck size={18} /></span>
-                    <div>
+                    <div className="gw-stat-text">
                       <strong>{gwSummary.connectedCount} / {gwSummary.agentCount}</strong>
                       <span>{copy.gwByAgent}</span>
                     </div>
@@ -1097,7 +1133,7 @@ export function AgentDetail({
           color: var(--text-tertiary);
           font-size: 12px;
         }
-        .agent-detail-actions button, .agent-tabs button, .agent-panel button, .cfg-list button {
+        .agent-detail-actions button, .agent-tabs button, .agent-detail-body button {
           border: 1px solid var(--border-color);
           background: transparent;
           color: var(--text-primary);
@@ -1110,7 +1146,7 @@ export function AgentDetail({
           cursor: pointer;
           font-size: 12px;
         }
-        .agent-detail-actions button:disabled, .agent-panel button:disabled { opacity: 0.5; cursor: default; }
+        .agent-detail-actions button:disabled, .agent-detail-body button:disabled { opacity: 0.5; cursor: default; }
         .agent-tabs {
           padding: 0 12px;
           border-bottom: 1px solid var(--border-color);
@@ -1159,6 +1195,30 @@ export function AgentDetail({
         .ov-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-full); font-size: 11px; }
         .ov-pill.is-ok { background: var(--success-muted); color: var(--success-color); }
         .ov-pill.is-off { background: var(--danger-muted); color: var(--danger-color); }
+        .sec-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .sec-head h4 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary); }
+        .sec-hint { font-size: 11.5px; color: var(--text-tertiary); }
+        .sec-action { margin-left: auto; }
+        .empty-block { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 40px 20px; border: 1px dashed var(--border-color); border-radius: var(--radius-md); color: var(--text-tertiary); text-align: center; }
+        .empty-block p { margin: 0; font-size: 12px; max-width: 340px; line-height: 1.6; }
+        .file-glyph { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 7px; background: rgba(99,102,241,0.12); color: var(--accent-color); flex-shrink: 0; }
+        .agent-file-row:hover { background: var(--bg-item-hover) !important; border-color: var(--border-light) !important; }
+        .agent-file-action { opacity: .55; transition: opacity .15s ease; }
+        .agent-file-row:hover .agent-file-action { opacity: 1; }
+        .picker-head { display: flex; align-items: center; justify-content: space-between; }
+        .picker-head strong { font-size: 12px; color: var(--text-secondary); }
+        .picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; max-height: 220px; overflow: auto; padding: 2px; }
+        .picker-grid button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .picker-grid button:hover:not(:disabled) { border-color: rgba(99,102,241,0.4); color: var(--text-primary); }
+        .picker-ok { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 11.5px; color: var(--success-color); }
+        .cfg-list-head { display: flex; align-items: center; gap: 6px; padding: 0 2px 6px; }
+        .cfg-list-head h4 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-tertiary); }
+        .cfg-count { font-size: 10px; padding: 0 6px; border-radius: var(--radius-full); background: var(--bg-item-hover); color: var(--text-tertiary); }
+        .cfg-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; margin-top: 5px; }
+        .cfg-dot.is-ok { background: var(--success-color); }
+        .cfg-dot.is-off { background: var(--danger-color); }
+        .ov-glyph { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 9px; background: rgba(99,102,241,0.12); color: var(--accent-color); flex-shrink: 0; }
+        .gw-stat-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
         .agent-quick { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
         .agent-primary { background: var(--accent-color) !important; color: #fff !important; border-color: transparent !important; }
         .agent-ghost { background: transparent !important; }
@@ -1169,8 +1229,9 @@ export function AgentDetail({
         .dist-bar { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 8px; }
         .dist-note { font-weight: 700; font-size: 13px; }
         .dist-hint { color: var(--text-tertiary); font-size: 11px; }
-        .agent-picker { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+        .agent-picker { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 12px 14px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-card); }
         .agent-files { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+        .agent-file-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .agent-file-row {
           width: 100%; justify-content: space-between; text-align: left; padding: 10px; height: auto !important;
           display: flex; align-items: center; gap: 10px;
@@ -1186,8 +1247,9 @@ export function AgentDetail({
         .agent-config { flex: 1; min-height: 0; display: flex; height: 100%; }
         .agent-rules { flex: 1; min-height: 0; display: flex; height: 100%; }
         .cfg-list { width: 220px; flex-shrink: 0; border-right: 1px solid var(--border-color); padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
-        .cfg-item { width: 100%; justify-content: space-between; text-align: left; height: auto !important; padding: 8px 10px; }
-        .cfg-item.active { box-shadow: 0 0 0 1px var(--accent-color); }
+        .cfg-item { width: 100%; justify-content: flex-start; align-items: flex-start; gap: 8px; text-align: left; height: auto !important; padding: 8px 10px; }
+        .cfg-item:hover:not(:disabled):not(.active) { background: var(--bg-item-hover) !important; }
+        .cfg-item.active { background: rgba(99,102,241,0.1) !important; border-color: rgba(99,102,241,0.35) !important; }
         .cfg-item-main { min-width: 0; display: flex; flex-direction: column; }
         .cfg-item-main strong { font-size: 13px; }
         .cfg-item-main small { color: var(--text-tertiary); font-size: 11px; }
@@ -1204,15 +1266,17 @@ export function AgentDetail({
         }
         .cfg-editor { background: var(--bg-item); color: var(--text-primary); border: 1px solid var(--border-color); resize: none; }
         .cfg-code { background: var(--bg-item); color: var(--text-primary); margin-bottom: 8px; white-space: pre-wrap; word-break: break-word; }
-        .cfg-meta { color: var(--text-tertiary); font-size: 11px; }
+        .cfg-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 0; color: var(--text-tertiary); font-size: 11px; }
+        .cfg-meta code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cfg-meta span + span::before { content: "·"; margin-right: 8px; }
         .dot { width: 6px; height: 6px; border-radius: 50%; background: #4ade80; display: inline-block; }
         .agent-detail-title h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .gw-panel { overflow: auto; padding: 16px; }
         .gw-head { margin-bottom: 10px; }
         .gw-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 8px 0 16px; }
-        .gw-stat { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-item, transparent); }
-        .gw-stat strong { font-size: 18px; }
-        .gw-stat span { font-size: 12px; color: var(--text-tertiary); }
+        .gw-stat { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-card); }
+        .gw-stat-text strong { font-size: 20px; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; }
+        .gw-stat-text span { font-size: 11px; color: var(--text-tertiary); }
         .gw-block { margin-top: 12px; }
         .gw-block h4 { font-size: 13px; margin: 0 0 8px; color: var(--text-secondary, inherit); }
         .gw-table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -1222,9 +1286,9 @@ export function AgentDetail({
         .gw-level { text-align: right; white-space: nowrap; }
         .gw-level .gw-badge { margin-right: 6px; }
         .gw-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; }
-        .gw-badge.connectable { background: #dcfce7; color: #15803d; }
-        .gw-badge.experimental { background: #fef9c3; color: #a16207; }
-        .gw-badge.unsupported { background: #fee2e2; color: #b91c1c; }
+        .gw-badge.connectable { background: var(--success-muted); color: var(--success-color); }
+        .gw-badge.experimental { background: rgba(245,158,11,0.14); color: var(--warning-color); }
+        .gw-badge.unsupported { background: var(--danger-muted); color: var(--danger-color); }
         .gw-connect-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
         .gw-connect-tools .cfg-btn { padding: 4px 10px; font-size: 12px; }
         .cfg-btn { cursor: pointer; border: 1px solid var(--border-color, #d0d7de); background: var(--bg, #fff); color: inherit; border-radius: 6px; }
