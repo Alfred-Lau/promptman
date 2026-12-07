@@ -177,8 +177,9 @@ cat <<EOF
   CI 已触发，macOS 构建约 10–15 分钟：
     https://github.com/${REPO}/actions
 
-  构建产物是 draft release，必须手动点 Publish，
-  否则 /releases/latest 不更新，客户端和官网都看不到新版本：
+  CI 里 publish-release job 会自动把 draft 转为正式发布。
+  但该 job 依赖 build-mac 与 build-win 都成功；任一失败 release 会停在 draft，
+  需要手动点 Publish，否则 /releases/latest 不更新：
     https://github.com/${REPO}/releases
 
 EOF
