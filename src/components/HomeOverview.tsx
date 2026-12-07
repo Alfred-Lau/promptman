@@ -1,758 +1,751 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Bot, Coins, ExternalLink, FileText, Newspaper, RefreshCw, Sparkles, Tag, TrendingUp } from "lucide-react";
-import { useLocale } from "@/lib/i18n";
-import { agentSkillAPI, promptAPI, gatewayUsageAPI } from "@/lib/seekdb/api";
-import type { PromptMetadata } from "@/lib/seekdb/types";
-import type { GatewayUsageSummary } from "@/lib/seekdb/api";
-import { formatUsd } from "@/lib/usd";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  PROMPTMAN_GITHUB_URL,
-  PROMPTMAN_NEWS_URL,
-  PROMPTMAN_RELEASES_API,
-} from "@/lib/productLinks";
+  ArrowUpRight,
+  Check,
+  Copy,
+  FileText,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Star,
+} from "lucide-react";
+import { useLocale } from "@/lib/i18n";
+import {
+  agentSkillAPI,
+  promptAPI,
+  gatewayUsageAPI,
+  type DistributionRow,
+  type GatewayUsageSummary,
+  type InstallableAgentInfo,
+} from "@/lib/seekdb/api";
+import {
+  homeAssets,
+  recentAssets,
+  distributionIssues,
+  type HomeAsset,
+} from "@/lib/homeOverview";
+import { extractVariables, fillTemplate } from "@/lib/promptVariables";
+import type { PromptMetadata } from "@/lib/seekdb/types";
+import { generateExportFiles, toSkillSlug } from "@/lib/agentSkillTemplates";
+import type { SkillInstallSource } from "../../electron/shared/skillInstall";
+import VariableFillModal from "./VariableFillModal";
+import SkillInstallDialog from "./SkillInstallDialog";
+import AgentIcon from "./AgentIcon";
+import { formatUsd } from "@/lib/usd";
+import styles from "./HomeOverview.module.css";
 
-type ReleaseItem = {
-  tag: string;
-  name: string;
-  body: string;
-  publishedAt: string;
-  htmlUrl: string;
-  prerelease: boolean;
-};
-
-type NewsItem = {
-  title: string;
-  url: string;
-  date: string;
-  source: string;
-  summary: string;
-};
-
-type OverviewCache = {
-  releases: ReleaseItem[];
-  news: NewsItem[];
-  syncedAt: string;
-};
-
-type UpdaterStatus = {
-  status: string;
-  version?: string;
-  error?: string;
-};
-
-const CACHE_KEY = "promptman.homeOverview.v1";
-
-function normalizeVersion(value: string): string {
-  return value.trim().replace(/^v/i, "");
+export interface HomeOverviewProps {
+  onOpenAsset: (kind: "prompt" | "skill", id: string, edit?: boolean) => void;
+  onCreatePrompt: () => void;
+  onImportSkill: () => void;
+  onOpenAgent: (id?: string, tab?: "overview" | "gateway") => void;
+  onOpenDistributions: () => void;
+  onOpenLibrary: (kind: "prompt" | "skill") => void;
+  onOpenUpdates: () => void;
 }
 
-function compareVersions(left: string, right: string): number {
-  const parse = (value: string) =>
-    normalizeVersion(value).split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
-  const a = parse(left);
-  const b = parse(right);
-  const length = Math.max(a.length, b.length);
-  for (let index = 0; index < length; index += 1) {
-    const diff = (a[index] ?? 0) - (b[index] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
-}
+export default function HomeOverview(props: HomeOverviewProps) {
+  const { locale } = useLocale();
+  const zh = locale === "zh";
+  const text = (cn: string, en: string) => (zh ? cn : en);
+  const [assets, setAssets] = useState<HomeAsset[]>([]);
+  const [agents, setAgents] = useState<InstallableAgentInfo[]>([]);
+  const [rows, setRows] = useState<DistributionRow[]>([]);
+  const [gateway, setGateway] = useState<GatewayUsageSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [checking, setChecking] = useState(false);
+  const [failures, setFailures] = useState<string[]>([]);
+  const [message, setMessage] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [mode, setMode] = useState<"used" | "edited" | null>(null);
+  const [query, setQuery] = useState("");
+  const [fillTarget, setFillTarget] = useState<PromptMetadata | null>(null);
+  const [install, setInstall] = useState<{
+    name: string;
+    source: SkillInstallSource;
+  } | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [update, setUpdate] = useState<string | null>(null);
+  const request = useRef(0);
 
-function readCache(): OverviewCache | null {
-  try {
-    const raw = localStorage.getItem(CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as OverviewCache;
-    if (!Array.isArray(parsed.releases) || !Array.isArray(parsed.news)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function parseReleases(data: unknown): ReleaseItem[] {
-  if (!Array.isArray(data)) return [];
-  return data.flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
-    const row = item as Record<string, unknown>;
-    const tag = typeof row.tag_name === "string" ? row.tag_name : "";
-    if (!tag) return [];
-    return [
-      {
-        tag,
-        name: typeof row.name === "string" && row.name ? row.name : tag,
-        body: typeof row.body === "string" ? row.body : "",
-        publishedAt: typeof row.published_at === "string" ? row.published_at : "",
-        htmlUrl: typeof row.html_url === "string" ? row.html_url : "",
-        prerelease: row.prerelease === true,
-      },
-    ];
-  });
-}
-
-function safeHttpUrl(value: string): string | null {
-  try {
-    const url = new URL(value);
-    if (url.protocol === "https:" || url.protocol === "http:") return url.toString();
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-function parseNews(data: unknown): NewsItem[] {
-  const raw = Array.isArray(data)
-    ? data
-    : data && typeof data === "object" && Array.isArray((data as { items?: unknown }).items)
-      ? (data as { items: unknown[] }).items
-      : [];
-  return raw.flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
-    const row = item as Record<string, unknown>;
-    const title = typeof row.title === "string" ? row.title.trim() : "";
-    const url = typeof row.url === "string" ? safeHttpUrl(row.url) : null;
-    if (!title || !url) return [];
-    return [
-      {
-        title,
-        url,
-        date: typeof row.date === "string" ? row.date : "",
-        source: typeof row.source === "string" ? row.source : "",
-        summary: typeof row.summary === "string" ? row.summary : "",
-      },
-    ];
-  });
-}
-
-function excerpt(body: string): string {
-  const plain = body
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/https?:\/\/\S+/g, " ")
-    .replace(/full changelog\s*:?/gi, " ")
-    .replace(/[#>*_`[\]]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (plain.length < 12) return "";
-  return plain.length > 160 ? `${plain.slice(0, 160)}…` : plain;
-}
-
-export default function HomeOverview() {
-  const { t, locale } = useLocale();
-  const copy = t.homeOverview;
-  const [cache, setCache] = useState<OverviewCache | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [offline, setOffline] = useState(false);
-  const [version, setVersion] = useState<string | null>(null);
-  const [updateStatus, setUpdateStatus] = useState("idle");
-  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
-  const [updateError, setUpdateError] = useState<string | null>(null);
-  const [promptCount, setPromptCount] = useState<number | null>(null);
-  const [skillCount, setSkillCount] = useState<number | null>(null);
-  const [agentCount, setAgentCount] = useState<number | null>(null);
-  /** 使用统计（prompts.uses 聚合）：累计次数 + 近 7 天使用过几条 */
-  const [useStats, setUseStats] = useState<{ totalUses: number; weekUses: number } | null>(null);
-  const [gwSummary, setGwSummary] = useState<GatewayUsageSummary | null>(null);
-  const [topUsed, setTopUsed] = useState<PromptMetadata[]>([]);
-
-  const formatWhen = useCallback(
-    (iso: string) => {
-      if (!iso) return "";
-      const date = new Date(iso);
-      if (Number.isNaN(date.getTime())) return iso;
-      return date.toLocaleString(locale === "zh" ? "zh-CN" : "en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
-    },
-    [locale],
-  );
-
-  const loadStats = useCallback(async () => {
-    if (typeof window === "undefined" || !window.electronAPI) {
-      setPromptCount(null);
-      setSkillCount(null);
-      setAgentCount(null);
+  const load = useCallback(async () => {
+    const id = ++request.current;
+    if (!window.electronAPI) {
+      setFailures(["desktop"]);
+      setLoading(false);
       return;
     }
-    const [prompts, skills, agents] = await Promise.allSettled([
+    setLoading(true);
+    const data = await Promise.allSettled([
       promptAPI.getCurrent(),
       agentSkillAPI.getCurrent(),
       agentSkillAPI.listInstallableAgents(),
+      agentSkillAPI.listAllDistributions(),
+      gatewayUsageAPI.usageSummary(),
     ]);
-    // metadatas 是多实体联合数组，用 promptId 字段收窄出 Prompt
-    const isPrompt = (p: unknown): p is PromptMetadata =>
-      !!p && typeof p === "object" && "promptId" in (p as Record<string, unknown>);
-    const promptMetas =
-      prompts.status === "fulfilled" ? prompts.value.metadatas.filter(isPrompt) : null;
-    setPromptCount(promptMetas ? promptMetas.length : null);
-    setSkillCount(skills.status === "fulfilled" ? skills.value.metadatas.length : null);
-    setAgentCount(
-      agents.status === "fulfilled" ? agents.value.filter((agent) => agent.installed).length : null,
+    if (id !== request.current) return;
+    const [prompts, skills, agentData, distributionData, usage] = data;
+    setAssets(
+      homeAssets(
+        prompts.status === "fulfilled"
+          ? prompts.value
+          : { ids: [], metadatas: [] },
+        skills.status === "fulfilled"
+          ? skills.value
+          : { ids: [], metadatas: [] },
+      ),
     );
-    // 使用统计聚合（复制 Prompt 时 incrementUses 计数）
-    if (promptMetas) {
-      const totalUses = promptMetas.reduce((sum, p) => sum + (p.uses ?? 0), 0);
-      const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
-      const weekUses = promptMetas.filter(
-        (p) => p.lastUsedAt && new Date(p.lastUsedAt).getTime() >= weekAgo
-      ).length;
-      setUseStats({ totalUses, weekUses });
-      setTopUsed(
-        promptMetas
-          .filter((p) => (p.uses ?? 0) > 0)
-          .sort((a, b) => (b.uses ?? 0) - (a.uses ?? 0))
-          .slice(0, 3)
-      );
-    } else {
-      setUseStats(null);
-      setTopUsed([]);
-    }
-  }, []);
-
-  const refreshFeed = useCallback(async () => {
-    setRefreshing(true);
-    const previous = readCache();
-    let nextReleases = previous?.releases ?? [];
-    let nextNews = previous?.news ?? [];
-    let releasesOk = false;
-    try {
-      const releaseRes = await fetch(PROMPTMAN_RELEASES_API, {
-        headers: { Accept: "application/vnd.github+json" },
-      });
-      if (!releaseRes.ok) throw new Error(String(releaseRes.status));
-      nextReleases = parseReleases(await releaseRes.json());
-      releasesOk = true;
-    } catch {
-      releasesOk = false;
-    }
-    try {
-      const newsRes = await fetch(PROMPTMAN_NEWS_URL);
-      if (!newsRes.ok) throw new Error(String(newsRes.status));
-      nextNews = parseNews(await newsRes.json());
-    } catch {
-      try {
-        const localNews = await fetch("/news.json");
-        if (localNews.ok) nextNews = parseNews(await localNews.json());
-      } catch {
-        nextNews = previous?.news ?? [];
-      }
-    }
-    const next: OverviewCache = {
-      releases: nextReleases,
-      news: nextNews,
-      syncedAt: releasesOk ? new Date().toISOString() : (previous?.syncedAt ?? ""),
-    };
-    setCache(next);
-    if (releasesOk) {
-      try {
-        localStorage.setItem(CACHE_KEY, JSON.stringify(next));
-      } catch {
-        /* cache is optional */
-      }
-    }
-    setOffline(!releasesOk);
-    setRefreshing(false);
+    setAgents(agentData.status === "fulfilled" ? agentData.value : []);
+    setRows(
+      distributionData.status === "fulfilled"
+        ? distributionData.value.filter((row) => row.status !== "removed")
+        : [],
+    );
+    setGateway(usage.status === "fulfilled" ? usage.value : null);
+    setFailures(
+      data.flatMap((result, i) =>
+        result.status === "rejected"
+          ? [["prompts", "skills", "agents", "distributions", "gateway"][i]]
+          : [],
+      ),
+    );
+    setLoading(false);
   }, []);
 
   useEffect(() => {
-    const stored = readCache();
-    if (stored) setCache(stored);
-    void loadStats();
-    void gatewayUsageAPI.usageSummary().then((s) => {
-      if (s && typeof s.enabled === "boolean") setGwSummary(s);
-    }).catch(() => setGwSummary(null));
-  }, [loadStats]);
-
-  useEffect(() => {
-    void refreshFeed();
-  }, [refreshFeed]);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.electronAPI) return;
-    const api = window.electronAPI;
-    void api.invoke("updater:getVersion").then((result: { success?: boolean; data?: string }) => {
-      if (result?.success && typeof result.data === "string") setVersion(result.data);
-    });
-    void api.invoke("updater:getState").then((result: { success?: boolean; data?: { status?: string; version?: string | null; error?: string | null } }) => {
-      const data = result?.data;
-      if (!data?.status) return;
-      setUpdateStatus(data.status);
-      if (data.version) setUpdateVersion(data.version);
-      if (data.error) setUpdateError(data.error);
-    });
-    const onStatus = (payload: UpdaterStatus) => {
-      setUpdateStatus(payload.status);
-      if (payload.version) setUpdateVersion(payload.version);
-      setUpdateError(payload.error ?? null);
+    const generation = request;
+    void load();
+    const refresh = () => {
+      void load();
     };
-    api.on("updater:status", onStatus);
+    window.addEventListener("promptman:distributions-changed", refresh);
     return () => {
-      api.removeListener("updater:status", onStatus);
+      generation.current++;
+      window.removeEventListener("promptman:distributions-changed", refresh);
     };
+  }, [load]);
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api) return;
+    const onStatus = (state: { status?: string; version?: string | null }) => {
+      setUpdate(
+        ["available", "downloaded", "downloading"].includes(state.status ?? "")
+          ? state.version || ""
+          : null,
+      );
+    };
+    void api
+      .invoke("updater:getState")
+      .then(
+        (result: { data?: { status?: string; version?: string | null } }) => {
+          if (result.data) onStatus(result.data);
+        },
+      )
+      .catch(() => {});
+    api.on("updater:status", onStatus);
+    return () => api.removeListener("updater:status", onStatus);
   }, []);
 
-  const runUpdate = async (channel: "updater:check" | "updater:download" | "updater:install") => {
-    if (!window.electronAPI) return;
-    if (channel === "updater:check") setUpdateStatus("checking");
-    if (channel === "updater:download") setUpdateStatus("downloading");
-    const result = (await window.electronAPI.invoke(channel)) as {
-      success?: boolean;
-      data?: { version?: string } | null;
-      error?: string;
-    };
-    if (result?.error) setUpdateError(result.error);
-    if (channel === "updater:check" && result?.data?.version) {
-      setUpdateVersion(result.data.version);
-      if (version && normalizeVersion(result.data.version) !== normalizeVersion(version)) {
-        setUpdateStatus("available");
+  async function copyPrompt(prompt: PromptMetadata, content: string) {
+    setActionError("");
+    try {
+      await navigator.clipboard.writeText(content);
+      setMessage(text(`已复制「${prompt.title}」`, `Copied “${prompt.title}”`));
+      try {
+        await promptAPI.incrementUses(prompt.id);
+        await load();
+      } catch {
+        setMessage(
+          text(
+            "已复制，但使用记录保存失败。",
+            "Copied, but usage could not be saved.",
+          ),
+        );
       }
+    } catch {
+      setActionError(
+        text("无法复制，请重试。", "Could not copy. Please retry."),
+      );
     }
+  }
+  function handleUseAsset(item: HomeAsset) {
+    setMessage("");
+    setActionError("");
+    if (item.kind === "prompt") {
+      if (extractVariables(item.data.content).length) setFillTarget(item.data);
+      else void copyPrompt(item.data, item.data.content);
+    } else {
+      setInstall({
+        name: item.title,
+        source: {
+          folderName: toSkillSlug(item.title) || item.data.skillId,
+          skillId: item.data.skillId,
+          version: String(item.data.version),
+          files: generateExportFiles(item.data),
+        },
+      });
+    }
+  }
+  async function checkInstallations() {
+    setChecking(true);
+    setActionError("");
+    try {
+      const checks = await Promise.allSettled([
+        agentSkillAPI.verifyDistributions(),
+        agentSkillAPI.verifyMcp(),
+      ]);
+      if (checks.some((check) => check.status === "rejected"))
+        setActionError(
+          text(
+            "部分安装状态检查失败，保留上次记录。",
+            "Some checks failed; previous records remain.",
+          ),
+        );
+      else
+        setMessage(
+          text(
+            "检查完成，安装记录已刷新。",
+            "Check complete. Installation records refreshed.",
+          ),
+        );
+      await load();
+    } finally {
+      setChecking(false);
+    }
+  }
+  const recentMode =
+    mode ?? (assets.some((asset) => asset.data.lastUsedAt) ? "used" : "edited");
+  const recent = recentAssets(assets, recentMode, query, query ? 30 : 6);
+  const favorites = assets
+    .filter((asset) => asset.data.isStarred)
+    .sort((a, b) => a.title.localeCompare(b.title));
+  const issues = distributionIssues(rows);
+  const detected = agents.filter((agent) => agent.installed);
+  const assetFailed = failures.some((failure) =>
+    ["prompts", "skills", "desktop"].includes(failure),
+  );
+  const empty = !loading && !assetFailed && !assets.length;
+  const variables = fillTarget
+    ? extractVariables(fillTarget.content).map((name) => ({
+        name,
+        ...fillTarget.variables?.find((variable) => variable.name === name),
+      }))
+    : [];
+  const date = (value?: string) =>
+    value && Number.isFinite(Date.parse(value))
+      ? new Date(value).toLocaleDateString(zh ? "zh-CN" : "en-US", {
+          month: "short",
+          day: "numeric",
+        })
+      : "—";
+  const labels: Record<string, string> = {
+    desktop: text("本机连接", "Desktop connection"),
+    prompts: text("提示词", "Prompts"),
+    skills: text("技能", "Skills"),
+    agents: "Agents",
+    distributions: text("安装记录", "Installations"),
+    gateway: text("网关用量", "Gateway usage"),
   };
-
-  const releases = cache?.releases ?? [];
-  const news = cache?.news ?? [];
-  const latest = releases.find((item) => !item.prerelease) ?? releases[0];
-  const listedNewer = Boolean(latest && version && compareVersions(latest.tag, version) > 0);
-  const updaterNewer = updateStatus === "available" || updateStatus === "downloading" || updateStatus === "downloaded";
-
-  const updateLabel = (() => {
-    if (updateStatus === "checking") return copy.checking;
-    if (updateStatus === "downloading") return copy.downloading;
-    if (updateStatus === "downloaded") return copy.install;
-    if (updateStatus === "available") return copy.download;
-    if (updateStatus === "not-available" && !listedNewer) return copy.upToDate;
-    return copy.check;
-  })();
-
-  const onUpdateClick = () => {
-    if (updateStatus === "downloaded") {
-      void runUpdate("updater:install");
-      return;
-    }
-    if (updateStatus === "available") {
-      void runUpdate("updater:download");
-      return;
-    }
-    if (updateStatus === "checking" || updateStatus === "downloading") return;
-    void runUpdate("updater:check");
-  };
-
-  const statusText = !version
-    ? copy.unknownVersion
-    : updaterNewer || listedNewer
-      ? `${copy.updateAvailable}${updateVersion ? ` ${updateVersion}` : latest ? ` ${latest.tag}` : ""}`
-      : updateStatus === "not-available"
-        ? copy.upToDate
-        : updateError || "";
-  const statusTone = updaterNewer || listedNewer ? "accent" : updateStatus === "not-available" ? "ok" : "neutral";
-  const syncLine = offline && cache
-    ? copy.offline
-    : cache?.syncedAt
-      ? copy.syncedAt(formatWhen(cache.syncedAt))
-      : copy.neverSynced;
+  function assetRow(item: HomeAsset, starred = false) {
+    const Icon = item.kind === "prompt" ? FileText : Sparkles;
+    return (
+      <li key={`${item.kind}:${item.id}`} className={styles.assetRow}>
+        <span className={styles.assetIcon}>
+          <Icon size={18} />
+        </span>
+        <button
+          className={styles.assetName}
+          onClick={() => props.onOpenAsset(item.kind, item.id)}
+        >
+          <strong>{item.title}</strong>
+          <span>
+            {item.kind === "prompt" ? text("提示词", "Prompt") : "Skill"} ·{" "}
+            {item.data.category || text("未分类", "Uncategorized")}
+            {!starred &&
+              ` · ${recentMode === "used" ? text("使用于", "Used") : text("编辑于", "Edited")} ${date(recentMode === "used" ? item.data.lastUsedAt : item.data.updatedAt)}`}
+          </span>
+        </button>
+        <button
+          className={styles.quiet}
+          onClick={() => props.onOpenAsset(item.kind, item.id, true)}
+          aria-label={`${text("编辑", "Edit")} ${item.title}`}
+        >
+          {text("编辑", "Edit")}
+        </button>
+        <button
+          className={styles.use}
+          onClick={() => handleUseAsset(item)}
+          aria-label={`${item.kind === "prompt" ? text("复制", "Copy") : text("安装", "Install")} ${item.title}`}
+        >
+          {item.kind === "prompt" ? (
+            <Copy size={14} />
+          ) : (
+            <ArrowUpRight size={14} />
+          )}
+          {item.kind === "prompt"
+            ? extractVariables(item.data.content).length
+              ? text("填写并复制", "Fill & copy")
+              : text("复制", "Copy")
+            : text("安装", "Install")}
+        </button>
+      </li>
+    );
+  }
 
   return (
-    <div className="ov-root">
-      <header className="ov-head">
+    <div className={styles.root}>
+      <header className={styles.header}>
         <div>
-          <h1>{copy.title}</h1>
-          <p>{syncLine}</p>
+          <span className={styles.eyebrow}>PROMPTMAN / WORKSPACE</span>
+          <h1>{text("我的工作台", "My workspace")}</h1>
+          <p>
+            {text(
+              "继续手头的工作，让常用内容随手可用。",
+              "Pick up where you left off. Keep useful work within reach.",
+            )}
+          </p>
         </div>
-        <button
-          type="button"
-          className="ov-tonal"
-          onClick={() => { void refreshFeed(); void loadStats(); }}
-          disabled={refreshing}
-        >
-          <RefreshCw size={16} className={refreshing ? "spin" : ""} />
-          <span>{copy.refresh}</span>
-        </button>
-      </header>
-
-      <section className="ov-hero">
-        <span className="ov-glyph" aria-hidden>
-          <Tag size={22} />
-        </span>
-        <div className="ov-hero-copy">
-          <span className="ov-label">{copy.version}</span>
-          <strong>{version ?? "—"}</strong>
-          {statusText && statusText.length <= 28 ? (
-            <span className={`ov-chip ${statusTone}`}>{statusText}</span>
-          ) : statusText ? (
-            <span className="ov-support">{statusText}</span>
-          ) : null}
-        </div>
-        {version && (
+        <div className={styles.headerActions}>
           <button
-            type="button"
-            className="ov-filled"
-            onClick={onUpdateClick}
-            disabled={updateStatus === "checking" || updateStatus === "downloading"}
+            onClick={() => void load()}
+            disabled={loading || checking}
+            aria-label={text("刷新工作台", "Refresh workspace")}
           >
-            {updateLabel}
+            <RefreshCw size={16} />
           </button>
-        )}
-      </section>
-
-      <section className="ov-stats" aria-label={copy.title}>
-        <article className="ov-stat">
-          <span className="ov-glyph" aria-hidden><FileText size={18} /></span>
-          <div>
-            <strong>{promptCount ?? "—"}</strong>
-            <span>{copy.prompts}</span>
-          </div>
-        </article>
-        <article className="ov-stat">
-          <span className="ov-glyph" aria-hidden><Sparkles size={18} /></span>
-          <div>
-            <strong>{skillCount ?? "—"}</strong>
-            <span>{copy.skills}</span>
-          </div>
-        </article>
-        <article className="ov-stat">
-          <span className="ov-glyph" aria-hidden><Bot size={18} /></span>
-          <div>
-            <strong>{agentCount ?? "—"}</strong>
-            <span>{copy.agents}</span>
-          </div>
-        </article>
-        <article className="ov-stat">
-          <span className="ov-glyph" aria-hidden><TrendingUp size={18} /></span>
-          <div>
-            <strong>{useStats ? copy.usesUnit(useStats.totalUses) : "—"}</strong>
-            <span>{useStats ? `${copy.useWeek} · ${useStats.weekUses}` : copy.useTotal}</span>
-          </div>
-        </article>
-        <article className="ov-stat" title={copy.gwHomePer}>
-          <span className="ov-glyph" aria-hidden><Coins size={18} /></span>
-          <div>
-            <strong>
-              {gwSummary ? (
-                gwSummary.window.monthCost === null
-                  ? "—"
-                  : formatUsd(gwSummary.window.monthCost)
-              ) : (
-                "—"
+          <button className={styles.primary} onClick={props.onCreatePrompt}>
+            <Plus size={16} />
+            {text("新建提示词", "New prompt")}
+          </button>
+        </div>
+      </header>
+      {update !== null && (
+        <button className={styles.update} onClick={props.onOpenUpdates}>
+          {text("有新版本可用", "An update is available")} {update}
+          <ArrowUpRight size={14} />
+        </button>
+      )}
+      {failures.length > 0 && (
+        <p role="alert" className={styles.error}>
+          {failures.includes("desktop")
+            ? text(
+                "请在桌面应用中查看本机内容。",
+                "Open the desktop app to view your local content.",
+              )
+            : text(
+                `暂时无法读取：${failures.map((failure) => labels[failure]).join("、")}。可点击刷新重试。`,
+                `Could not load: ${failures.map((failure) => labels[failure]).join(", ")}. Refresh to retry.`,
               )}
-            </strong>
-            <span>{copy.gwHomeCost}</span>
-          </div>
-        </article>
-      </section>
-      {promptCount === null && <p className="ov-note">{copy.statsUnavailable}</p>}
-
-      <div className="ov-grid">
-        <section className="ov-card">
-          <div className="ov-card-head">
-            <h2>{copy.releases}</h2>
-            <a className="ov-text" href={`${PROMPTMAN_GITHUB_URL}/releases`} target="_blank" rel="noopener noreferrer">
-              {copy.openRelease}
-              <ExternalLink size={14} />
-            </a>
-          </div>
-          {releases.length === 0 ? (
-            <div className="ov-empty">
-              <Tag size={28} />
-              <p>{copy.noReleases}</p>
-            </div>
+        </p>
+      )}
+      {actionError && (
+        <p role="alert" className={styles.error}>
+          {actionError}
+        </p>
+      )}
+      {message && (
+        <p role="status" className={styles.notice}>
+          <Check size={14} />
+          {message}
+        </p>
+      )}
+      {loading && !assets.length ? (
+        <p role="status" className={styles.empty}>
+          {text("正在读取本机工作区…", "Loading your local workspace…")}
+        </p>
+      ) : (
+        <>
+          {empty ? (
+            <section className={styles.welcome}>
+              <span className={styles.eyebrow}>
+                {text(
+                  "从第一份可复用的内容开始",
+                  "MAKE YOUR FIRST REUSABLE ASSET",
+                )}
+              </span>
+              <h2>
+                {text(
+                  "把好用的提示词和技能，留在手边。",
+                  "Keep your best prompts and skills close.",
+                )}
+              </h2>
+              <p>
+                {text(
+                  "创建一条提示词，导入已有技能，或者先看看本机的 Agent。",
+                  "Create a prompt, import a skill, or explore your local Agents.",
+                )}
+              </p>
+              <div className={styles.quickLinks}>
+                <button
+                  className={styles.primary}
+                  onClick={props.onCreatePrompt}
+                >
+                  {text("创建提示词", "Create prompt")}
+                </button>
+                <button onClick={props.onImportSkill}>
+                  {text("导入技能", "Import skill")}
+                </button>
+                <button onClick={() => props.onOpenAgent()}>
+                  {text("查看本机 Agent", "Explore local Agents")}
+                </button>
+              </div>
+            </section>
           ) : (
-            <ul>
-              {releases.map((item) => {
-                const current = version ? normalizeVersion(item.tag) === normalizeVersion(version) : false;
-                const href = safeHttpUrl(item.htmlUrl);
-                const summary = item.body ? excerpt(item.body) : "";
-                return (
-                  <li key={item.tag}>
-                    <div className="ov-item">
-                      <div className="ov-item-main">
-                        <div className="ov-item-title">
-                          <strong>{item.name}</strong>
-                          {current && <span className="ov-chip ok">{copy.current}</span>}
-                        </div>
-                        <span className="ov-meta">{formatWhen(item.publishedAt)}</span>
-                        {summary && <p>{summary}</p>}
-                      </div>
-                      {href && (
-                        <a className="ov-text" href={href} target="_blank" rel="noopener noreferrer">
-                          {copy.openRelease}
-                        </a>
+            <section className={styles.section}>
+              <div className={styles.sectionHead}>
+                <h2>{text("继续使用", "Continue working")}</h2>
+                <div className={styles.quickLinks}>
+                  <button
+                    className={styles.quiet}
+                    onClick={() => props.onOpenLibrary("prompt")}
+                  >
+                    {text("提示词库", "Prompts")}{" "}
+                    {!failures.includes("prompts") &&
+                      assets.filter((asset) => asset.kind === "prompt").length}
+                  </button>
+                  <button
+                    className={styles.quiet}
+                    onClick={() => props.onOpenLibrary("skill")}
+                  >
+                    {text("技能库", "Skills")}{" "}
+                    {!failures.includes("skills") &&
+                      assets.filter((asset) => asset.kind === "skill").length}
+                  </button>
+                </div>
+              </div>
+              <div className={styles.filters}>
+                <div className={styles.tabs}>
+                  <button
+                    aria-pressed={recentMode === "used"}
+                    onClick={() => setMode("used")}
+                  >
+                    {text("最近使用", "Recently used")}
+                  </button>
+                  <button
+                    aria-pressed={recentMode === "edited"}
+                    onClick={() => setMode("edited")}
+                  >
+                    {text("最近编辑", "Recently edited")}
+                  </button>
+                </div>
+                <label className={styles.search}>
+                  <Search size={15} />
+                  <input
+                    aria-label={text("搜索本机资产", "Search local assets")}
+                    placeholder={text(
+                      "搜索名称、描述或标签",
+                      "Search name, description or tags",
+                    )}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </label>
+              </div>
+              {recent.length ? (
+                <ul className={styles.assetList}>
+                  {recent.map((item) => assetRow(item))}
+                </ul>
+              ) : (
+                <p className={styles.empty}>
+                  {query
+                    ? text("没有匹配的内容。", "No matching assets.")
+                    : assetFailed
+                      ? text(
+                          "内容暂不可用，请刷新重试。",
+                          "Content is unavailable. Refresh to retry.",
+                        )
+                      : text(
+                          "还没有使用记录，可以切换到最近编辑，或从资料库选择内容。",
+                          "No usage recorded yet. Try recently edited or browse your library.",
+                        )}
+                </p>
+              )}
+            </section>
+          )}
+          <div className={styles.columns}>
+            {!empty && (
+              <section className={styles.section}>
+                <div className={styles.sectionHead}>
+                  <h2>
+                    <Star size={16} />
+                    {text("收藏快捷入口", "Favorites")}
+                  </h2>
+                  <span>{favorites.length}</span>
+                </div>
+                {favorites.length ? (
+                  <ul className={`${styles.assetList} ${styles.favorites}`}>
+                    {favorites.map((item) => assetRow(item, true))}
+                  </ul>
+                ) : (
+                  <p className={styles.empty}>
+                    {assetFailed
+                      ? text(
+                          "收藏内容暂不可用，请刷新重试。",
+                          "Favorites are unavailable. Refresh to retry.",
+                        )
+                      : text(
+                          "在提示词或技能上点亮星标，就能从这里直接使用。",
+                          "Star a prompt or skill to use it directly from here.",
+                        )}
+                  </p>
+                )}
+              </section>
+            )}
+            <section className={styles.section}>
+              <div className={styles.sectionHead}>
+                <h2>
+                  {text("需要处理", "Needs attention")}
+                  {issues.length > 0 && (
+                    <span className={styles.badge}>{issues.length}</span>
+                  )}
+                </h2>
+                <button
+                  className={styles.quiet}
+                  disabled={checking || loading || failures.includes("desktop")}
+                  onClick={() => void checkInstallations()}
+                >
+                  {checking
+                    ? text("检查中…", "Checking…")
+                    : text("检查安装状态", "Check installations")}
+                </button>
+              </div>
+              <p className={styles.caption}>
+                {text(
+                  "基于已登记的安装记录；内容变化采用上次检查结果。",
+                  "Registered installations only; content changes reflect the last check.",
+                )}
+              </p>
+              {failures.includes("distributions") ||
+              failures.includes("desktop") ? (
+                <p className={styles.empty}>
+                  {text(
+                    "安装状态暂不可用。",
+                    "Installation status is unavailable.",
+                  )}
+                </p>
+              ) : issues.length ? (
+                <ul className={styles.issues}>
+                  {issues.slice(0, 4).map(({ row, reason }) => (
+                    <li key={row.id}>
+                      <button onClick={props.onOpenDistributions}>
+                        <strong>{row.folderName}</strong>
+                        <span>
+                          {agents.find((agent) => agent.id === row.agentId)
+                            ?.name ?? row.agentId}{" "}
+                          ·{" "}
+                          {reason === "missing"
+                            ? text("目标已丢失", "Target missing")
+                            : reason === "drifted"
+                              ? text("内容有变化", "Content changed")
+                              : text(
+                                  "已登记版本不一致",
+                                  "Recorded versions differ",
+                                )}
+                        </span>
+                        <ArrowUpRight size={16} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className={styles.empty}>
+                  {rows.length
+                    ? text(
+                        "现有记录未发现待处理问题。可检查安装状态获取最新结果。",
+                        "No issues in existing records. Run a check for current results.",
+                      )
+                    : text(
+                        "还没有安装记录。安装技能后，可以在这里跟踪变化。",
+                        "No installation records yet. Install a skill to track changes here.",
                       )}
-                    </div>
-                  </li>
+                </p>
+              )}
+              <button
+                className={styles.quiet}
+                onClick={props.onOpenDistributions}
+              >
+                {text("查看全部分发记录", "View all distributions")}{" "}
+                <ArrowUpRight size={14} />
+              </button>
+            </section>
+          </div>
+          <section className={styles.section}>
+            <div className={styles.sectionHead}>
+              <h2>{text("我的 Agents", "My Agents")}</h2>
+              <button
+                className={styles.quiet}
+                onClick={() => props.onOpenAgent()}
+              >
+                {text("管理 Agents", "Manage Agents")}{" "}
+                <ArrowUpRight size={14} />
+              </button>
+            </div>
+            <p className={styles.caption}>
+              {text(
+                "按本机配置目录识别；技能数量仅统计已登记的分发。",
+                "Detected by local configuration directories. Skill counts include registered distributions only.",
+              )}
+            </p>
+            <div className={styles.agentGrid}>
+              {detected.map((agent) => {
+                const count = rows.filter(
+                  (row) =>
+                    row.agentId === agent.id &&
+                    row.toolType === "skill" &&
+                    row.dirExists,
+                ).length;
+                const issueCount = issues.filter(
+                  (issue) => issue.row.agentId === agent.id,
+                ).length;
+                return (
+                  <button
+                    key={agent.id}
+                    className={styles.agentCard}
+                    onClick={() => props.onOpenAgent(agent.id)}
+                  >
+                    <AgentIcon agentId={agent.id} size={26} />
+                    <span>
+                      <strong>{agent.name}</strong>
+                      <small>
+                        {failures.includes("distributions")
+                          ? text("安装记录不可用", "Records unavailable")
+                          : text(
+                              `${count} 个已登记技能`,
+                              `${count} registered skills`,
+                            )}
+                      </small>
+                    </span>
+                    {issueCount > 0 ? (
+                      <span className={styles.badge}>{issueCount}</span>
+                    ) : (
+                      <ArrowUpRight size={15} />
+                    )}
+                  </button>
                 );
               })}
-            </ul>
-          )}
-        </section>
-
-        <section className="ov-card">
-          <div className="ov-card-head">
-            <h2>{copy.news}</h2>
-          </div>
-          {news.length === 0 ? (
-            <div className="ov-empty">
-              <Newspaper size={28} />
-              <p>{copy.noNews}</p>
             </div>
-          ) : (
-            <ul>
-              {news.map((item) => (
-                <li key={item.url}>
-                  <div className="ov-item">
-                    <div className="ov-item-main">
-                      <a className="ov-item-title" href={item.url} target="_blank" rel="noopener noreferrer">
-                        <strong>{item.title}</strong>
-                      </a>
-                      <span className="ov-meta">{[item.source, formatWhen(item.date)].filter(Boolean).join(" · ")}</span>
-                      {item.summary && <p>{item.summary}</p>}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            {!detected.length && (
+              <p className={styles.empty}>
+                {failures.includes("agents") || failures.includes("desktop")
+                  ? text("Agent 列表暂不可用。", "Agent list is unavailable.")
+                  : text(
+                      "未检测到 Agent 配置目录。可进入管理页查看支持的工具。",
+                      "No configuration directories detected. Open management to see supported tools.",
+                    )}
+              </p>
+            )}
+          </section>
+          {gateway?.enabled && (
+            <section className={styles.section}>
+              <div className={styles.sectionHead}>
+                <h2>{text("本地网关用量", "Local gateway usage")}</h2>
+                <button
+                  className={styles.quiet}
+                  onClick={() => props.onOpenAgent(undefined, "gateway")}
+                >
+                  {text("查看 Agent 用量", "View Agent usage")}{" "}
+                  <ArrowUpRight size={14} />
+                </button>
+              </div>
+              <p className={styles.caption}>
+                {text(
+                  "仅统计本地网关请求；费用为已定价请求的估算合计，不是实际账单。",
+                  "Local gateway requests only. Costs sum priced requests and are estimates, not bills.",
+                )}
+              </p>
+              <div className={styles.usage}>
+                <div>
+                  <span>{text("本月估算费用", "Estimated this month")}</span>
+                  <strong>
+                    {gateway.window.monthCost === null
+                      ? text("暂无定价", "Unpriced")
+                      : formatUsd(gateway.window.monthCost)}
+                  </strong>
+                </div>
+                <div>
+                  <span>
+                    {text("本月失败请求", "Failed requests this month")}
+                  </span>
+                  <strong>{gateway.window.errorCount}</strong>
+                </div>
+                <div>
+                  <span>{text("本月请求", "Requests this month")}</span>
+                  <strong>{gateway.window.callCount}</strong>
+                </div>
+              </div>
+              {gateway.byAgent.length > 0 && (
+                <ul className={styles.costs}>
+                  {[...gateway.byAgent]
+                    .sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1))
+                    .slice(0, 3)
+                    .map((entry) => (
+                      <li key={`${entry.agentId}:${entry.model}`}>
+                        <button
+                          className={styles.quiet}
+                          onClick={() =>
+                            props.onOpenAgent(
+                              agents.some((agent) => agent.id === entry.agentId)
+                                ? entry.agentId
+                                : undefined,
+                              "gateway",
+                            )
+                          }
+                        >
+                          {agents.find((agent) => agent.id === entry.agentId)
+                            ?.name ?? entry.agentId}
+                        </button>
+                        <span>
+                          {entry.costUsd === null
+                            ? text("暂无定价", "Unpriced")
+                            : formatUsd(entry.costUsd)}
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </section>
           )}
-        </section>
-
-        <section className="ov-card">
-          <div className="ov-card-head">
-            <h2>{copy.topUsed}</h2>
-          </div>
-          {(!useStats || useStats.totalUses === 0) ? (
-            <div className="ov-empty">
-              <TrendingUp size={28} />
-              <p>{copy.noUsage}</p>
-            </div>
-          ) : (
-            <ul>
-              {topUsed.map((p) => (
-                <li key={p.id}>
-                  <div className="ov-item">
-                    <div className="ov-item-main">
-                      <strong>{p.title}</strong>
-                      <span className="ov-meta">
-                        {copy.usesUnit(p.uses ?? 0)}
-                        {p.lastUsedAt ? ` · ${formatWhen(p.lastUsedAt)}` : ""}
-                      </span>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
-      <style jsx>{`
-        .ov-root {
-          height: 100%;
-          overflow: auto;
-          padding: 24px 24px 40px;
-          display: flex;
-          flex-direction: column;
-          gap: 16px;
-          width: 100%;
-          max-width: 1400px;
-          margin: 0 auto;
-        }
-        .ov-head, .ov-hero, .ov-stat, .ov-card-head, .ov-item, .ov-item-title, .ov-tonal, .ov-filled, .ov-text {
-          display: flex;
-          align-items: center;
-        }
-        .ov-head, .ov-hero, .ov-card-head, .ov-item {
-          justify-content: space-between;
-          gap: 16px;
-        }
-        .ov-head h1, .ov-card h2, .ov-hero-copy strong, .ov-stat strong {
-          margin: 0;
-          color: var(--text-primary);
-          font-weight: 500;
-        }
-        .ov-head h1 {
-          font-size: 28px;
-          line-height: 36px;
-          letter-spacing: 0;
-        }
-        .ov-head p, .ov-note, .ov-meta, .ov-label, .ov-stat > div > span, .ov-empty p {
-          margin: 0;
-          color: var(--text-secondary);
-          font-size: 13px;
-          line-height: 18px;
-          letter-spacing: 0.1px;
-        }
-        .ov-note { margin-top: -8px; }
-        .ov-tonal, .ov-filled, .ov-text {
-          border: none;
-          background: transparent;
-          cursor: pointer;
-          text-decoration: none;
-          font-size: 14px;
-          font-weight: 500;
-          letter-spacing: 0.1px;
-          gap: 8px;
-          white-space: nowrap;
-        }
-        .ov-tonal {
-          height: 40px;
-          padding: 0 16px;
-          border-radius: 20px;
-          background: var(--accent-muted);
-          color: var(--accent-hover);
-        }
-        .ov-tonal:hover { background: var(--accent-glow); }
-        .ov-tonal:disabled { opacity: 0.5; cursor: default; }
-        .ov-filled {
-          height: 40px;
-          padding: 0 24px;
-          border-radius: 20px;
-          background: var(--accent-color);
-          color: var(--text-inverse);
-          flex-shrink: 0;
-        }
-        .ov-filled:hover { background: var(--accent-hover); }
-        .ov-filled:disabled { opacity: 0.6; cursor: default; }
-        .ov-text { color: var(--accent-color); height: 40px; padding: 0 8px; border-radius: 20px; }
-        .ov-text:hover { background: var(--accent-muted); }
-        .ov-hero, .ov-stat, .ov-card {
-          background: var(--bg-elevated);
-          border: 1px solid var(--border-color);
-          border-radius: 16px;
-        }
-        .ov-support {
-          color: var(--text-secondary);
-          font-size: 13px;
-          line-height: 18px;
-          font-weight: 400;
-          letter-spacing: 0.1px;
-          text-transform: none;
-        }
-        .ov-hero { padding: 20px 20px 20px 16px; }
-        .ov-hero-copy {
-          flex: 1;
-          min-width: 0;
-          display: flex;
-          flex-direction: column;
-          align-items: flex-start;
-          gap: 4px;
-        }
-        .ov-hero-copy strong {
-          font-size: 32px;
-          line-height: 40px;
-          letter-spacing: 0;
-        }
-        .ov-label {
-          font-size: 12px;
-          font-weight: 500;
-          letter-spacing: 0.5px;
-          text-transform: uppercase;
-        }
-        .ov-glyph {
-          width: 48px;
-          height: 48px;
-          border-radius: 16px;
-          background: var(--accent-muted);
-          color: var(--accent-color);
-          display: grid;
-          place-items: center;
-          flex-shrink: 0;
-        }
-        .ov-chip {
-          display: inline-flex;
-          align-items: center;
-          height: 28px;
-          padding: 0 12px;
-          border-radius: 8px;
-          font-size: 12px;
-          font-weight: 500;
-          letter-spacing: 0.1px;
-          background: var(--bg-item-active);
-          color: var(--text-secondary);
-        }
-        .ov-chip.ok {
-          background: var(--badge-current-bg);
-          color: var(--badge-current-color);
-        }
-        .ov-chip.accent {
-          background: var(--badge-version-bg);
-          color: var(--badge-version-color);
-        }
-        .ov-stats {
-          display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 12px;
-        }
-        .ov-stat {
-          gap: 16px;
-          justify-content: flex-start;
-          padding: 16px;
-        }
-        .ov-stat div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-        .ov-stat strong { font-size: 28px; line-height: 36px; }
-        .ov-stat .ov-glyph { width: 40px; height: 40px; border-radius: 12px; }
-        .ov-grid {
-          display: grid;
-          grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
-          gap: 16px;
-          align-items: stretch;
-        }
-        .ov-card {
-          min-height: 280px;
-          padding: 8px 8px 12px;
-          display: flex;
-          flex-direction: column;
-        }
-        .ov-card-head { padding: 8px 8px 4px 16px; }
-        .ov-card h2 { font-size: 16px; line-height: 24px; letter-spacing: 0.15px; }
-        .ov-card ul {
-          list-style: none;
-          margin: 0;
-          padding: 0;
-          display: flex;
-          flex-direction: column;
-        }
-        .ov-card li + li { border-top: 1px solid var(--border-color); }
-        .ov-item {
-          align-items: flex-start;
-          padding: 12px 8px 12px 16px;
-          border-radius: 12px;
-        }
-        .ov-item:hover { background: var(--bg-item-hover); }
-        .ov-item-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; flex: 1; }
-        .ov-item-title { gap: 8px; flex-wrap: wrap; text-decoration: none; color: inherit; }
-        .ov-item-title strong { font-size: 15px; line-height: 22px; font-weight: 500; }
-        .ov-item p {
-          margin: 4px 0 0;
-          color: var(--text-secondary);
-          font-size: 13px;
-          line-height: 18px;
-        }
-        .ov-empty {
-          flex: 1;
-          min-height: 180px;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          gap: 12px;
-          padding: 24px;
-          text-align: center;
-          color: var(--text-tertiary);
-        }
-        .ov-empty p { max-width: 36ch; }
-        .ov-tonal:focus-visible, .ov-filled:focus-visible, .ov-text:focus-visible {
-          outline: 2px solid var(--border-focus);
-          outline-offset: 2px;
-        }
-        .spin { animation: ov-spin 0.8s linear infinite; }
-        @keyframes ov-spin { to { transform: rotate(360deg); } }
-        @media (max-width: 900px) {
-          .ov-grid, .ov-stats { grid-template-columns: 1fr; }
-          .ov-hero { flex-wrap: wrap; }
-        }
-      `}</style>
+        </>
+      )}
+      {fillTarget && (
+        <VariableFillModal
+          promptTitle={fillTarget.title}
+          variables={variables}
+          onClose={() => setFillTarget(null)}
+          onConfirm={(values) => {
+            const target = fillTarget;
+            setFillTarget(null);
+            void copyPrompt(target, fillTemplate(target.content, values));
+          }}
+        />
+      )}
+      {install && (
+        <SkillInstallDialog
+          skillName={install.name}
+          source={install.source}
+          sourceError={null}
+          exporting={exporting}
+          onClose={() => setInstall(null)}
+          onExport={async () => {
+            setExporting(true);
+            try {
+              const path = await agentSkillAPI.exportToFolder(install.source);
+              if (path) {
+                setMessage(text("技能已导出。", "Skill exported."));
+                setInstall(null);
+              }
+            } catch (error) {
+              setActionError(String(error));
+              setInstall(null);
+            } finally {
+              setExporting(false);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

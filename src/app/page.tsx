@@ -1315,7 +1315,22 @@ export default function Home() {
           {/* Home / Search View */}
           {activeTab === "home" && viewMode === "home" && (
             <div className="home-view">
-              <HomeOverview />
+              <HomeOverview
+                onOpenAsset={(kind, id, edit) => {
+                  setPromptsSearch('');
+                  setSkillsSearch('');
+                  setSelectedLibraryId(null);
+                  setSelectedTagIds([]);
+                  if (kind === 'prompt') { if (edit) handleEditPrompt(id); else handleSelectPrompt(id); }
+                  else { if (edit) handleEditSkill(id); else handleSelectSkill(id); }
+                }}
+                onCreatePrompt={handleCreatePrompt}
+                onImportSkill={handleCreateSkill}
+                onOpenAgent={(id, tab) => { handleTabChange('agents'); localAgents.setSelectedId(id ?? null); localAgents.setTab(tab ?? 'overview'); }}
+                onOpenDistributions={() => { handleTabChange('agents'); localAgents.setSelectedId(MATRIX_SELECTION_ID); }}
+                onOpenLibrary={(kind) => { setSelectedLibraryId(null); setSelectedTagIds([]); handleTabChange(kind === 'prompt' ? 'prompts' : 'skills'); }}
+                onOpenUpdates={() => { setSettingsInitialSection('update'); setViewMode('settings'); }}
+              />
             </div>
           )}
 
@@ -1459,6 +1474,7 @@ export default function Home() {
                 ) : viewMode === "skill-create" || viewMode === "skill-edit" ? (
                   <div className="form-view form-view--panel">
                     <AgentSkillForm
+                      key={viewMode === "skill-edit" ? `edit-${selectedSkillId}` : selectedSkillVersionId ? `version-${selectedSkillVersionId}` : "new-skill"}
                       skillId={viewMode === "skill-edit" ? selectedSkillId || undefined : undefined}
                       skillVersionId={selectedSkillVersionId || undefined}
                       libraries={libraries}
