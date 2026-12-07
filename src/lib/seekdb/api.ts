@@ -1016,6 +1016,18 @@ export const agentSkillAPI = {
       status: string
       sourceRef: string
       backupDir: string | null
+      /** v8：工具类型 skill / mcp / cli / plugin / bundle */
+      toolType: string
+      /** v8：分发时的工具版本，空串表示未知 */
+      version: string
+      /** v8：写入内容指纹，用于漂移检测 */
+      checksum: string
+      /** v8：global / project */
+      targetScope: string
+      /** v8：最近一次体检时间 */
+      lastCheckedAt: string | null
+      /** v9：体检状态 '' / clean / drifted / missing */
+      driftState?: string
       installedAt: string
       updatedAt: string
       removedAt: string | null
@@ -1028,6 +1040,51 @@ export const agentSkillAPI = {
     }
     return (result.data ?? []) as never
   },
+
+  /**
+   * 补齐历史分发记录的 checksum（v8 迁移）：按批处理，返回本次扫描与补齐条数
+   */
+  async backfillDistributionChecksums(limit = 30): Promise<{ scanned: number; filled: number }> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('skill:backfillDistributionChecksums', { limit }) as ApiResponse<unknown>
+    if (!result.success) {
+      throw new Error(result.error || '回填分发指纹失败')
+    }
+    return (result.data ?? { scanned: 0, filled: 0 }) as { scanned: number; filled: number }
+  },
+
+  /** 跨 Agent 的全部分发记录（矩阵视图数据源） */
+  async listAllDistributions(): Promise<DistributionRow[]> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('skill:listAllDistributions') as ApiResponse<unknown>
+    if (!result.success) {
+      throw new Error(result.error || '查询分发记录失败')
+    }
+    return (result.data ?? []) as DistributionRow[]
+  },
+
+  /** 反向对账：把本机已存在但未登记的技能补进分发基线 */
+  async reconcileDistributions(): Promise<ReconcileDistributionResult> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('skill:reconcileDistributions') as ApiResponse<unknown>
+    if (!result.success) {
+      throw new Error(result.error || '对账失败')
+    }
+    return (result.data ?? { agentsScanned: 0, dirsScanned: 0, registered: 0, alreadyTracked: 0, skipped: 0 }) as ReconcileDistributionResult
+  },
+
+  /** 体检：重算每个分发目录的内容指纹，与基线对比，返回漂移与丢失明细 */
+  async verifyDistributions(): Promise<VerifyDistributionResult> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('skill:verifyDistributions') as ApiResponse<unknown>
+    if (!result.success) {
+      throw new Error(result.error || '体检失败')
+    }
+    return (result.data ?? {
+      checked: 0, clean: 0, drifted: 0, missing: 0, unbaselined: 0, details: [], verifiedAt: '',
+    }) as VerifyDistributionResult
+  },
+
   // ==================== MCP 服务管理 ====================
 
   /** 查询 MCP 官方注册表 */
@@ -2132,6 +2189,58 @@ export const libraryAPI = {
     const result = await getElectronAPI().invoke('prompthub:library:listCloudItems', folderId) as ApiResponse<CloudLibraryItem[]>
     return result.data ?? []
   },
+}
+
+// ==================== 分发矩阵（工具 × Agent） ====================
+
+export interface DistributionRow {
+  id: string
+  agentId: string
+  skillId: string
+  folderName: string
+  skillDir: string
+  status: string
+  sourceRef: string
+  backupDir: string | null
+  toolType: string
+  version: string
+  checksum: string
+  targetScope: string
+  lastCheckedAt: string | null
+  installedAt: string
+  updatedAt: string
+  removedAt: string | null
+  /** v9 体检状态：'' 未校验 / clean / drifted / missing */
+  driftState?: string
+  dirExists: boolean
+}
+
+export interface ReconcileDistributionResult {
+  agentsScanned: number
+  dirsScanned: number
+  registered: number
+  alreadyTracked: number
+  skipped: number
+}
+
+export interface VerifyDistributionDetail {
+  id: string
+  agentId: string
+  folderName: string
+  skillDir: string
+  expected: string
+  actual: string
+  state: 'drifted' | 'missing'
+}
+
+export interface VerifyDistributionResult {
+  checked: number
+  clean: number
+  drifted: number
+  missing: number
+  unbaselined: number
+  details: VerifyDistributionDetail[]
+  verifiedAt: string
 }
 
 // ==================== Skill Path Sync API ====================

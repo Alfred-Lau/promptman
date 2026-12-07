@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Copy, FolderOpen, ShieldCheck, PencilLine, Activity, Coins, PlugZap } from "lucide-react";
+import { Copy, FolderOpen, ShieldCheck, PencilLine, Activity, Coins, PlugZap, Grid3x3, Plug } from "lucide-react";
 import AgentIcon, { agentIconColorClass, isKnownAgentIcon } from "@/components/AgentIcon";
 import { useLocale } from "@/lib/i18n";
 import { agentSkillAPI, agentFileAPI, ruleFileAPI, gatewayUsageAPI, type InstallableAgentInfo, type ConfigFileContentResult, type RuleFileInfo, type ConfigBackup, type GatewayUsageSummary, type GatewayAgentStatus } from "@/lib/seekdb/api";
@@ -27,6 +27,14 @@ export function skillBelongsToAgent(sourcePath: string | null | undefined, agent
 function asSkill(row: unknown): AgentSkillMetadata | null {
   if (!row || typeof row !== "object" || !("name" in row) || !("skillId" in row)) return null;
   return row as AgentSkillMetadata;
+}
+
+/** 分发矩阵 / MCP 视图不是真实 Agent，用哨兵 id 复用左侧选中态 */
+export const MATRIX_SELECTION_ID = "__matrix__";
+export const MCP_SELECTION_ID = "__mcp__";
+/** 哨兵 id 统一以双下划线开头，选中态重置逻辑需要放行 */
+function isVirtualSelection(id: string | null): boolean {
+  return !!id && id.startsWith("__");
 }
 
 export function useLocalAgents(enabled: boolean) {
@@ -68,7 +76,14 @@ export function useLocalAgents(enabled: boolean) {
   }, [enabled, refresh]);
 
   useEffect(() => {
+    const onDistributionChange = () => { if (enabled) void refresh(); };
+    window.addEventListener('promptman:distributions-changed', onDistributionChange);
+    return () => window.removeEventListener('promptman:distributions-changed', onDistributionChange);
+  }, [enabled, refresh]);
+
+  useEffect(() => {
     if (agents.length === 0) return;
+    if (isVirtualSelection(selectedId)) return;
     if (selectedId && agents.some((agent) => agent.id === selectedId)) return;
     setSelectedId((agents.find((agent) => agent.installed) ?? agents[0]).id);
   }, [agents, selectedId]);
@@ -107,17 +122,57 @@ export function AgentCards({
   onSelect,
   loading,
   desktopOnly,
+  matrixActive = false,
+  matrixSummary,
+  onOpenMatrix,
+  mcpActive = false,
+  onOpenMcp,
 }: {
   agents: InstallableAgentInfo[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   loading: boolean;
   desktopOnly: boolean;
+  matrixActive?: boolean;
+  matrixSummary?: string;
+  onOpenMatrix?: () => void;
+  mcpActive?: boolean;
+  onOpenMcp?: () => void;
 }) {
   const { t } = useLocale();
   const copy = t.localAgents;
   return (
     <div className="agent-list">
+      {onOpenMatrix && (
+        <button
+          type="button"
+          className={`agent-card matrix-entry${matrixActive ? " active" : ""}`}
+          onClick={onOpenMatrix}
+        >
+          <span className="agent-mark">
+            <Grid3x3 size={18} />
+          </span>
+          <span className="agent-copy">
+            <strong>分发矩阵</strong>
+            <small>{matrixSummary || "跨 Agent 查看工具安装"}</small>
+          </span>
+        </button>
+      )}
+      {onOpenMcp && (
+        <button
+          type="button"
+          className={`agent-card matrix-entry mcp-entry${mcpActive ? " active" : ""}`}
+          onClick={onOpenMcp}
+        >
+          <span className="agent-mark">
+            <Plug size={18} />
+          </span>
+          <span className="agent-copy">
+            <strong>MCP 服务</strong>
+            <small>把一条服务写进各家配置</small>
+          </span>
+        </button>
+      )}
       {desktopOnly ? (
         <p className="agent-empty">{copy.desktopOnly}</p>
       ) : (
@@ -170,6 +225,16 @@ export function AgentCards({
           background: var(--bg-item-hover);
         }
         .agent-card.faded { opacity: 0.55; }
+        .agent-card.matrix-entry {
+          margin-bottom: 6px;
+          border-bottom: 1px solid var(--border-light, var(--border-color));
+          border-radius: 10px 10px 0 0;
+          padding-bottom: 10px;
+        }
+        .agent-card.matrix-entry .agent-mark {
+          background: var(--accent-muted, var(--bg-item-hover));
+          color: var(--accent-color);
+        }
         .agent-mark {
           width: 32px;
           height: 32px;

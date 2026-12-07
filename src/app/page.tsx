@@ -16,7 +16,9 @@ import UserAvatar from "@/components/UserAvatar";
 import Settings, { type SettingsNavSection } from "@/components/Settings";
 import SearchHome from "@/components/SearchHome";
 import HomeOverview from "@/components/HomeOverview";
-import { AgentCards, AgentDetail, useLocalAgents } from "@/components/LocalAgents";
+import { AgentCards, AgentDetail, MATRIX_SELECTION_ID, MCP_SELECTION_ID, useLocalAgents } from "@/components/LocalAgents";
+import { DistributionMatrix } from "@/components/DistributionMatrix";
+import { McpServers } from "@/components/McpServers";
 import AdaptersPlayground from "@/components/AdaptersPlayground";
 import LibrarySidebar from "@/components/LibrarySidebar";
 import DiscoverSidebar, { type DiscoverSection } from "@/components/DiscoverSidebar";
@@ -1262,6 +1264,11 @@ export default function Home() {
                   onSelect={localAgents.setSelectedId}
                   loading={localAgents.loading}
                   desktopOnly={localAgents.desktopOnly}
+                  matrixActive={localAgents.selectedId === MATRIX_SELECTION_ID}
+                  matrixSummary="跨全部 Agent 查看安装与版本"
+                  onOpenMatrix={() => localAgents.setSelectedId(MATRIX_SELECTION_ID)}
+                  mcpActive={localAgents.selectedId === MCP_SELECTION_ID}
+                  onOpenMcp={() => localAgents.setSelectedId(MCP_SELECTION_ID)}
                 />
               </div>
             </>
@@ -1313,7 +1320,15 @@ export default function Home() {
 
           {agentWorkspace && (
             <div className="detail-shell">
-              <AgentDetail
+              {localAgents.selectedId === MATRIX_SELECTION_ID ? (
+                <DistributionMatrix
+                  agents={localAgents.agents}
+                  onOpenAgent={(agentId) => localAgents.setSelectedId(agentId)}
+                />
+              ) : localAgents.selectedId === MCP_SELECTION_ID ? (
+                <McpServers onOpenAgent={(agentId) => localAgents.setSelectedId(agentId)} />
+              ) : (
+                <AgentDetail
                 agent={localAgents.selected}
                 skills={localAgents.skills}
                 tab={localAgents.tab}
@@ -1327,7 +1342,8 @@ export default function Home() {
                   setSelectedSkillId(skillId);
                   setViewMode("skills");
                 }}
-              />
+                />
+              )}
             </div>
           )}
 

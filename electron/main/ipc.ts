@@ -39,6 +39,11 @@ import {
   revertConfig,
   recordDistribution,
   listDistributions,
+  listAllDistributions,
+  reconcileDistributions,
+  verifyDistributionChecksums,
+  computeDirChecksum,
+  backfillDistributionChecksums,
   listRuleFiles,
   listConfigBackups,
 } from "./agentFileOps";
@@ -1459,7 +1464,15 @@ export function setupIPC(): void {
 
         await writeSkillTo(skillDir, files, skillId);
 
-        // 落分发基线
+        // 内容指纹：用于后续漂移检测（用户手改 / 版本不一致）
+        let checksum = ""
+        try {
+          checksum = await computeDirChecksum(skillDir)
+        } catch {
+          checksum = ""
+        }
+
+        // 落分发基线（v8：带工具类型、版本、指纹，供矩阵与体检使用）
         await recordDistribution({
           agentId,
           skillId: skillId ?? "",
@@ -1468,9 +1481,11 @@ export function setupIPC(): void {
           status: "applied",
           sourceRef: skillId ?? "",
           backupDir,
+          toolType: "skill",
+          checksum,
         });
 
-        return { success: true, conflicted: false, data: skillDir, backupDir };
+        return { success: true, conflicted: false, data: skillDir, backupDir, checksum };
       } catch (error) {
         return {
           success: false,
@@ -1534,6 +1549,66 @@ export function setupIPC(): void {
         return { success: true, data: rows };
       } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : "查询失败" };
+      }
+    },
+  );
+
+  // 补齐历史分发记录的 checksum（v8 迁移）：按批处理，避免一次扫大量目录
+  ipcMain.handle(
+    "skill:backfillDistributionChecksums",
+    async (_event, args: { limit?: number } | undefined) => {
+      try {
+        const limit = Math.min(Math.max(args?.limit ?? 30, 1), 200);
+        const result = await backfillDistributionChecksums(limit);
+        return { success: true, data: result };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "回填失败" };
+      }
+    },
+  );
+
+  // 跨 Agent 的全部分发记录（矩阵视图数据源）
+  ipcMain.handle("skill:listAllDistributions", async () => {
+    try {
+      return { success: true, data: listAllDistributions() };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "查询失败" };
+    }
+  });
+
+  // 反向对账：把本机各 Agent 目录里已存在、但未登记的技能补进分发基线
+  ipcMain.handle("skill:reconcileDistributions", async () => {
+    try {
+      const result = await reconcileDistributions();
+      return { success: true, data: result };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "对账失败" };
+    }
+  });
+
+  // 体检：重算内容指纹，标记 drifted / missing（只改状态，不动基线）
+  ipcMain.handle("skill:verifyDistributions", async () => {
+    try {
+      const result = await verifyDistributionChecksums();
+      return { success: true, data: result };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "校验失败" };
+    }
+  });
+
+  // 打开分发目录（矩阵里点单元格用）
+  ipcMain.handle(
+    "skill:openDistributionPath",
+    async (_event, args: { absolutePath: string }) => {
+      try {
+        const target = (args?.absolutePath || "").trim();
+        if (!target) return { success: false, error: "缺少路径" };
+        if (!existsSync(target)) return { success: false, error: "目录不存在" };
+        const err = await shell.openPath(target);
+        if (err) return { success: false, error: err };
+        return { success: true };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "打开失败" };
       }
     },
   );
