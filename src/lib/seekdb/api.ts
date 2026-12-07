@@ -3,7 +3,11 @@
  * 通过 Electron IPC 与主进程通信
  */
 import { isElectron, getElectronAPI } from '../electron'
-import type { SkillFileNode, SkillPackageImportResult } from '../skillPackage'
+import type {
+  SkillFileNode,
+  SkillPackageImportResult,
+  CreateSkillFromZipResult,
+} from '../skillPackage'
 import type {
   CreateSiteInput,
   CreateComponentInput,
@@ -802,6 +806,23 @@ export const agentSkillAPI = {
       args,
     ) as ApiResponse<SkillPackageImportResult | null>
     if (!result.success) throw new Error(result.error || '导入技能包失败')
+    return result.data ?? null
+  },
+
+  /**
+   * 从 ZIP 直接新建技能（一步完成：读包内 SKILL.md 定名 → 建记录 → 落包）
+   * @returns 新建结果，用户取消时返回 null
+   */
+  async createSkillFromZip(args: {
+    filePath?: string
+    libraryId?: string | null
+  }): Promise<CreateSkillFromZipResult | null> {
+    checkElectron()
+    const result = await getElectronAPI().invoke(
+      'skill:package:createFromZip',
+      args,
+    ) as ApiResponse<CreateSkillFromZipResult | null>
+    if (!result.success) throw new Error(result.error || '从 ZIP 创建技能失败')
     return result.data ?? null
   },
 

@@ -669,6 +669,10 @@ export interface Messages {
     platformsLabel: string;
     packageLabel: string;
     packageAfterSaveHint: string;
+    createFromZip: string;
+    creatingFromZip: string;
+    createFromZipHint: string;
+    errorCreateFromZip: string;
     localOnlyHint: string;
     empty: string;
     summary: string;
@@ -1621,6 +1625,10 @@ export const zh: Messages = {
     platformsLabel: "兼容平台",
     packageLabel: "技能包（多文件）",
     packageAfterSaveHint: "保存技能后即可导入 ZIP 或本地文件夹",
+    createFromZip: "从 ZIP 直接创建技能",
+    creatingFromZip: "正在读取压缩包…",
+    createFromZipHint: "选一个技能包 ZIP，自动用包内 SKILL.md 的名称和描述建好技能，无需先保存",
+    errorCreateFromZip: "从 ZIP 创建技能失败",
     localOnlyHint: "技能包文件仅保存在本机，不会上传到云端；跨设备同步只覆盖 SKILL.md 与元数据。",
     empty: "暂无技能包",
     summary: "{count} 个文件 · 共 {size}",

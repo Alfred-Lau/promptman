@@ -27,6 +27,21 @@ export interface SkillPackageImportResult {
   templateFilled: boolean
 }
 
+/** 「从 ZIP 直接新建技能」的结果 */
+export interface CreateSkillFromZipResult {
+  /** 新技能当前版本的行 id */
+  id: string
+  /** 技能分组 id（技能包挂在它上面） */
+  skillId: string
+  /** 实际落库的技能名（重名时会带序号后缀） */
+  name: string
+  description: string
+  fileCount: number
+  skipped: number
+  /** 因重名被改名时的原始名字，未改名则为 null */
+  renamedFrom: string | null
+}
+
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
   if (bytes < 1024) return `${bytes} B`

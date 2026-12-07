@@ -387,10 +387,19 @@ function withStagingDir<T>(
 /**
  * 导入 ZIP 到技能包目录（整包替换语义）
  */
-export function importZipToPackageDir(
-  skillId: string,
-  zipBuffer: Buffer
-): SkillPackageImportResult {
+/**
+ * 归一化 + 过滤 ZIP 条目，并剥掉唯一顶层目录。
+ *
+ * 落盘（importZipToPackageDir）与预读（inspectZipPackage）共用这一份逻辑，
+ * 保证「先看有什么」和「真正写进去」看到的是同一批条目，不会出现预读说有
+ * SKILL.md、落盘却没有的偏差。
+ */
+function collectZipEntries(zipBuffer: Buffer): {
+  usable: ZipEntry[];
+  pathMap: Map<string, string>;
+  files: ZipEntry[];
+  skipped: number;
+} {
   if (zipBuffer.byteLength > MAX_ZIP_BYTES) {
     throw new Error(`ZIP 过大，上限 ${MAX_ZIP_BYTES / 1024 / 1024}MB`);
   }
@@ -420,6 +429,17 @@ export function importZipToPackageDir(
   if (files.length > MAX_FILES) {
     throw new Error(`ZIP 内文件过多（>${MAX_FILES}）`);
   }
+
+  return { usable, pathMap, files, skipped };
+}
+
+export function importZipToPackageDir(
+  skillId: string,
+  zipBuffer: Buffer
+): SkillPackageImportResult {
+  const collected = collectZipEntries(zipBuffer);
+  const { usable, pathMap, files } = collected;
+  let skipped = collected.skipped;
 
   withStagingDir(skillId, (stagingDir) => {
     // 先建目录条目，保证空目录也被保留
@@ -474,6 +494,51 @@ export function importZipToPackageDir(
     skillMd: extractSkillMd(skillId, fileTree),
     skipped,
   };
+}
+
+export interface ZipPackageInspection {
+  /** 包内 SKILL.md 全文（缺失时用 README.md 兜底），可能为空 */
+  skillMd: string;
+  /** 会被写进包目录的文件数 */
+  fileCount: number;
+  /** 被跳过的条目数（不安全路径 / 忽略目录 / 符号链接） */
+  skipped: number;
+}
+
+/**
+ * 只读预检：不落盘，只解析出包内 SKILL.md 与统计信息。
+ *
+ * 「从 ZIP 直接新建技能」必须先知道技能名和描述才能建记录，所以不能等到
+ * 有 skillId 之后再用 importZipToPackageDir。这里复用同一套条目过滤逻辑，
+ * 保证预读结果与实际落盘一致。
+ */
+export function inspectZipPackage(zipBuffer: Buffer): ZipPackageInspection {
+  const { files, pathMap, skipped } = collectZipEntries(zipBuffer);
+
+  const readEntry = (entry: ZipEntry): string => {
+    try {
+      return entry.read().toString("utf8").replace(/^\uFEFF/, "");
+    } catch {
+      return "";
+    }
+  };
+
+  // 浅层优先：根目录的 SKILL.md 比 references/xxx/SKILL.md 更可能是正主
+  const candidates = files
+    .map((entry) => ({ entry, rel: (pathMap.get(entry.name) || "").toLowerCase() }))
+    .filter((c) => !!c.rel)
+    .sort((a, b) => a.rel.split("/").length - b.rel.split("/").length);
+
+  const pick = (match: (rel: string) => boolean): string => {
+    const hit = candidates.find((c) => match(c.rel));
+    return hit ? readEntry(hit.entry) : "";
+  };
+
+  const skillMd =
+    pick((rel) => rel === "skill.md" || rel.endsWith("/skill.md")) ||
+    pick((rel) => rel === "readme.md" || rel.endsWith("/readme.md"));
+
+  return { skillMd, fileCount: files.length, skipped };
 }
 
 /**

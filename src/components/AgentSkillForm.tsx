@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Save, X } from 'lucide-react'
+import { Save, X, FileArchive } from 'lucide-react'
 import { agentSkillAPI, tagAPI } from '@/lib/seekdb/api'
 import type { CloudLibraryFolder } from '@/lib/seekdb/api'
 import { agentSkillTemplates, parseSkillMd } from '@/lib/agentSkillTemplates'
@@ -68,6 +68,7 @@ export default function AgentSkillForm({
   const [selectedTemplate, setSelectedTemplate] = useState<string>('')
   const [selectedMdTemplate, setSelectedMdTemplate] = useState<SkillMdTemplateId | ''>('')
   const [existingSkill, setExistingSkill] = useState<AgentSkillMetadata | null>(null)
+  const [zipCreating, setZipCreating] = useState(false)
 
   // 技能包挂在 skill_id 分组上；新建技能时还没有分组，保存后才能导入
   const packageSkillGroupId = existingSkill?.skillId ?? null
@@ -98,6 +99,27 @@ export default function AgentSkillForm({
       setFormData((prev) => ({ ...prev, libraryId: defaultLibraryId ?? '' }))
     }
   }, [defaultLibraryId, skillId, skillVersionId])
+
+  /**
+   * 从 ZIP 直接新建技能：不需要先填表保存，主进程会用包内 SKILL.md 的
+   * name/description 建好记录并把整包落到 skill-packages/<skillId>/。
+   */
+  const handleCreateFromZip = async () => {
+    if (zipCreating || loading) return
+    try {
+      setZipCreating(true)
+      setError(null)
+      const created = await agentSkillAPI.createSkillFromZip({
+        libraryId: formData.libraryId || null,
+      })
+      if (!created) return // 用户在文件选择框里取消了
+      onSuccess?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : sp.errorCreateFromZip)
+    } finally {
+      setZipCreating(false)
+    }
+  }
 
   const loadSkill = async () => {
     if (!skillId) return
@@ -540,7 +562,18 @@ export default function AgentSkillForm({
               }
             />
           ) : (
-            <p className="field-hint">{sp.packageAfterSaveHint}</p>
+            <div className="zip-create-block">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void handleCreateFromZip()}
+                disabled={loading || zipCreating}
+              >
+                <FileArchive size={14} />
+                {zipCreating ? sp.creatingFromZip : sp.createFromZip}
+              </button>
+              <p className="field-hint">{sp.createFromZipHint}</p>
+            </div>
           )}
         </div>
 

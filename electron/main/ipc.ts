@@ -1,7 +1,8 @@
 import { ipcMain, BrowserWindow, dialog, app, shell, Notification } from "electron";
 import { mkdir, writeFile, rm, readFile, cp, readdir } from "fs/promises";
 import { existsSync } from "fs";
-import { join } from "path";
+import { join, basename } from "path";
+import { registerAgentInstructionIPC } from "./agentInstruction";
 import { appendIPCApiLog } from "./appErrorLog";
 import { createSkillBatchInstaller } from "./skillBatchInstall";
 import type { SkillInstallSource, SkillInstallRequest } from "../shared/skillInstall";
@@ -81,6 +82,7 @@ import { buildAgentSnippet, connectClaude, revertClaudeBackup, listAgentBackups 
 import {
   importZipToPackageDir,
   importFolderToPackageDir,
+  inspectZipPackage,
   buildFileTree,
   readPackageFile,
   writePackageFile,
@@ -92,7 +94,7 @@ import {
   getSkillPackageRoot,
   hasSkillPackage,
 } from "./skillPackages";
-import { previewRemoteSkills, installRemoteSkills } from "./skillsRemote";
+import { previewRemoteSkills, installRemoteSkills, parseSkillFrontmatter } from "./skillsRemote";
 import { syncPromptsFromCustomPaths, getExistingKnownPromptPaths } from "./promptPathSync";
 import {
   checkPromptHubToken,
@@ -160,6 +162,7 @@ import {
   incrementPromptUses,
   createAgentSkill,
   getAgentSkill,
+  findCurrentAgentSkillByName,
   getAllAgentSkills,
   getCurrentAgentSkills,
   getAgentSkillVersions,
@@ -2128,6 +2131,86 @@ export function setupIPC(): void {
 
         const result = importFolderToPackageDir(skillId, sourceDir);
         return { success: true, data: await persistPackageImport(skillId, result) };
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : "未知错误",
+        };
+      }
+    },
+  );
+
+  // 从 ZIP 直接新建技能：选包 → 读包内 SKILL.md 定名 → 建记录 → 落包，一步完成
+  // （未传 filePath 时弹出文件选择框；传了就走无界面路径，便于自动化验证）
+  ipcMain.handle(
+    "skill:package:createFromZip",
+    async (
+      event,
+      args?: { filePath?: string; libraryId?: string | null },
+    ) => {
+      try {
+        let filePath = args?.filePath;
+        if (!filePath) {
+          const window = BrowserWindow.fromWebContents(event.sender);
+          if (!window) return { success: false, error: "无法获取窗口引用" };
+          const picked = await dialog.showOpenDialog(window, {
+            title: "选择技能包 ZIP",
+            properties: ["openFile"],
+            filters: [{ name: "ZIP 压缩包", extensions: ["zip"] }],
+            buttonLabel: "创建技能",
+          });
+          if (picked.canceled || picked.filePaths.length === 0) {
+            return { success: true, data: null };
+          }
+          filePath = picked.filePaths[0];
+        }
+
+        const buffer = await readFile(filePath);
+        // 先只读预检，拿到 SKILL.md 才能决定技能名和描述
+        const inspection = inspectZipPackage(buffer);
+        const parsed = parseSkillFrontmatter(inspection.skillMd);
+
+        const fallbackName = basename(filePath).replace(/\.zip$/i, "");
+        const baseName = (parsed.name || fallbackName).trim() || "未命名技能";
+
+        // 同名不阻断创建，自动加序号，返回值里带上原名便于前端提示
+        let name = baseName;
+        let renamedFrom: string | null = null;
+        for (let i = 2; findCurrentAgentSkillByName(name) && i <= 50; i++) {
+          if (!renamedFrom) renamedFrom = baseName;
+          name = `${baseName}-${i}`;
+        }
+
+        const rowId = `skill-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+        await createAgentSkill({
+          id: rowId,
+          name,
+          description: parsed.description || "",
+          category: "",
+          libraryId: args?.libraryId ?? null,
+          // frontmatter 里的 name/description 已经落到结构化字段，正文不再重复 YAML 头
+          template: parsed.body.trim() ? parsed.body : inspection.skillMd,
+          versionLabel: "v1.0",
+        });
+
+        const row = await getAgentSkill(rowId);
+        if (!row) return { success: false, error: "创建技能后未能读取记录" };
+
+        const result = importZipToPackageDir(row.skillId, buffer);
+        const persisted = await persistPackageImport(row.skillId, result);
+
+        return {
+          success: true,
+          data: {
+            id: rowId,
+            skillId: row.skillId,
+            name: row.name,
+            description: row.description || "",
+            fileCount: persisted.fileCount,
+            skipped: persisted.skipped,
+            renamedFrom,
+          },
+        };
       } catch (error) {
         return {
           success: false,
