@@ -1,5 +1,6 @@
 "use client";
 
+import ApiEndpointProfiles from "./ApiEndpointProfiles";
 import { useState, useEffect } from "react";
 import {
   Github,
@@ -1752,6 +1753,8 @@ export default function Settings({
                 <h2>{s.aiTitle}</h2>
                 <p>{s.aiSubtitle}</p>
               </div>
+
+              <ApiEndpointProfiles zh={settings.language === "zh"} />
 
               <div className="settings-group">
                 <div className="settings-group-title">

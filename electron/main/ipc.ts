@@ -1,3 +1,4 @@
+import { setupEndpointIPC } from "./endpoints/ipc";
 import { ipcMain, BrowserWindow, dialog, app, shell, Notification } from "electron";
 import { mkdir, writeFile, rm, readFile, cp, readdir } from "fs/promises";
 import { existsSync } from "fs";
@@ -243,6 +244,8 @@ async function promptHubIpcErrorMessage(error: unknown, fallback: string): Promi
 }
 
 export function setupIPC(): void {
+  setupEndpointIPC();
+  registerAgentInstructionIPC();
   // 窗口控制 IPC
   ipcMain.on("window:minimize", (event) => {
     const window = BrowserWindow.fromWebContents(event.sender);
