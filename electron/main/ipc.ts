@@ -42,6 +42,22 @@ import {
   listRuleFiles,
   listConfigBackups,
 } from "./agentFileOps";
+import { listMcpTargets, getMcpTarget } from "./agentMcpPaths";
+import { rollbackDistribution } from "./distributionRollback";
+import { searchMcpRegistry } from "./mcpRegistry";
+import {
+  recordMcpBaseline,
+  markMcpRemoved,
+  verifyMcpDistributions,
+  listMcpDriftStates,
+} from "./mcpDrift";
+import {
+  listMcpServers,
+  previewMcpInstall,
+  installMcpServer,
+  removeMcpServer,
+  type McpServerSpec,
+} from "./mcpInstaller";
 import {
   getGatewaySettings,
   updateGatewaySettings,
@@ -1518,6 +1534,223 @@ export function setupIPC(): void {
         return { success: true, data: rows };
       } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : "查询失败" };
+      }
+    },
+  );
+
+  // ==================== MCP 服务管理 ====================
+
+  // 列出所有已知 Agent 的 MCP 配置目标与已装服务
+  ipcMain.handle("mcp:listTargets", async () => {
+    try {
+      const drift = new Map(
+        listMcpDriftStates().map((item) => [`${item.agentId}::${item.name}`, item]),
+      );
+      const targets = listMcpTargets().map((target) => {
+        let servers: Array<
+          ReturnType<typeof listMcpServers>[number] & {
+            driftState: string;
+            version: string;
+            sourceRef: string;
+          }
+        > = [];
+        let error: string | undefined;
+        try {
+          servers = (target.exists ? listMcpServers(target) : []).map((server) => {
+            const key = `${target.agentId}::${server.name}`;
+            let record = drift.get(key);
+            // 第一次见到这条配置时补建基线，否则手工装的 MCP 永远没有可比对的指纹
+            if (!record) {
+              try {
+                recordMcpBaseline({
+                  agentId: target.agentId,
+                  configPath: target.absolutePath,
+                  name: server.name,
+                  entry: server.raw,
+                  sourceRef: "fs-scan",
+                });
+                record = {
+                  agentId: target.agentId,
+                  name: server.name,
+                  driftState: "clean",
+                  checksum: "",
+                  lastCheckedAt: null,
+                  version: "",
+                  sourceRef: "fs-scan",
+                };
+              } catch {
+                /* 建基线失败不影响读取 */
+              }
+            }
+            return {
+              ...server,
+              driftState: record?.driftState ?? "",
+              version: record?.version ?? "",
+              sourceRef: record?.sourceRef ?? "",
+            };
+          });
+        } catch (err) {
+          error = err instanceof Error ? err.message : "读取失败";
+        }
+        return { ...target, servers, error };
+      });
+      return { success: true, data: { targets } };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "读取 MCP 配置失败",
+      };
+    }
+  });
+
+  // 预览将要写入的配置片段
+  ipcMain.handle(
+    "mcp:preview",
+    async (_event, args: { agentId: string; spec: McpServerSpec }) => {
+      try {
+        const target = getMcpTarget(args?.agentId);
+        if (!target) return { success: false, error: "未知的 Agent" };
+        return { success: true, data: previewMcpInstall(target, args.spec) };
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : "预览失败",
+        };
+      }
+    },
+  );
+
+  // 安装（或更新）一条 MCP 服务到一个或多个 Agent
+  ipcMain.handle(
+    "mcp:install",
+    async (
+      _event,
+      args: { agentIds: string[]; spec: McpServerSpec; sourceRef?: string; version?: string },
+    ) => {
+      const agentIds = args?.agentIds ?? [];
+      if (agentIds.length === 0) return { success: false, error: "请选择至少一个 Agent" };
+      const results: Array<{
+        agentId: string;
+        agentName: string;
+        ok: boolean;
+        action?: string;
+        configPath?: string;
+        backupPath?: string | null;
+        verified?: boolean;
+        error?: string;
+      }> = [];
+      for (const agentId of agentIds) {
+        const target = getMcpTarget(agentId);
+        if (!target) {
+          results.push({ agentId, agentName: agentId, ok: false, error: "未知的 Agent" });
+          continue;
+        }
+        try {
+          const written = installMcpServer(target, args.spec);
+          // 记基线供后续漂移检测；记录失败不影响写入结果
+          try {
+            const entry = listMcpServers(target).find((item) => item.name === args.spec.name);
+            if (entry) {
+              recordMcpBaseline({
+                agentId,
+                configPath: written.configPath,
+                name: args.spec.name,
+                entry: entry.raw,
+                sourceRef: args.sourceRef || "manual",
+                version: args.version || "",
+              });
+            }
+          } catch {
+            /* ignore */
+          }
+          results.push({
+            agentId,
+            agentName: target.agentName,
+            ok: true,
+            action: written.action,
+            configPath: written.configPath,
+            backupPath: written.backupPath,
+            verified: written.verified,
+          });
+        } catch (error) {
+          results.push({
+            agentId,
+            agentName: target.agentName,
+            ok: false,
+            error: error instanceof Error ? error.message : "写入失败",
+          });
+        }
+      }
+      return {
+        success: results.some((r) => r.ok),
+        data: {
+          results,
+          succeeded: results.filter((r) => r.ok).length,
+          failed: results.filter((r) => !r.ok).length,
+        },
+      };
+    },
+  );
+
+  // 查询 MCP 官方注册表，把条目翻译成可直接写入的启动参数
+  ipcMain.handle(
+    "mcp:searchRegistry",
+    async (_event, args: { query?: string; limit?: number }) => {
+      try {
+        const result = await searchMcpRegistry(args?.query ?? "", args?.limit ?? 20);
+        return { success: true, data: result };
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : "查询 MCP 注册表失败",
+        };
+      }
+    },
+  );
+
+  // 校验 MCP 配置是否被手工改过/删掉
+  ipcMain.handle("mcp:verify", async () => {
+    try {
+      return { success: true, data: verifyMcpDistributions() };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "校验 MCP 配置失败",
+      };
+    }
+  });
+
+  // 回滚一条分发到基线内容（技能从库里重新分发，MCP 从写入快照写回）
+  ipcMain.handle("skill:rollbackDistribution", async (_event, args: { id: string }) => {
+    try {
+      // outcome.ok=false 属于业务失败（没有基线/库内已删），不是调用失败，
+      // 照常返回给前端展示具体原因，不抛错
+      const outcome = await rollbackDistribution(args.id);
+      return { success: true, data: outcome };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "回滚失败",
+      };
+    }
+  });
+
+  // 移除一条 MCP 服务
+  ipcMain.handle(
+    "mcp:remove",
+    async (_event, args: { agentId: string; name: string }) => {
+      try {
+        const target = getMcpTarget(args?.agentId);
+        if (!target) return { success: false, error: "未知的 Agent" };
+        if (!args?.name) return { success: false, error: "缺少服务名" };
+        const result = removeMcpServer(target, args.name);
+        if (result.removed) markMcpRemoved(args.agentId, args.name);
+        return { success: true, data: result };
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : "移除失败",
+        };
       }
     },
   );

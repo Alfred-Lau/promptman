@@ -480,6 +480,138 @@ export const promptAPI = {
 
 // ==================== Agent Skills API ====================
 
+// ==================== MCP 服务视图类型 ====================
+
+export type McpConfigFormatView = 'json' | 'jsonc' | 'toml'
+
+export interface McpServerEntryView {
+  name: string
+  /** 体检状态：'' 未校验 / clean / drifted / missing */
+  driftState?: string
+  /** 登记基线时记录的版本（registry 版本或空） */
+  version?: string
+  /** 来源，registry 全名或 manual */
+  sourceRef?: string
+  transport: 'stdio' | 'http'
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+  url?: string
+  headers?: Record<string, string>
+}
+
+export interface McpTargetView {
+  agentId: string
+  agentName: string
+  configPath: string
+  absolutePath: string
+  format: McpConfigFormatView
+  key: string
+  writable: boolean
+  note?: string
+  exists: boolean
+  agentInstalled: boolean
+  servers: McpServerEntryView[]
+  error?: string
+}
+
+export interface McpServerSpecInput {
+  name: string
+  transport: 'stdio' | 'http'
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+  url?: string
+  headers?: Record<string, string>
+}
+
+export interface RegistryEnvVarView {
+  name: string
+  description: string
+  required: boolean
+  secret: boolean
+  defaultValue?: string
+}
+
+export interface RegistryServerCandidateView {
+  name: string
+  title: string
+  description: string
+  version: string
+  repository?: string
+  suggestedName: string
+  transport: 'stdio' | 'http'
+  command?: string
+  args?: string[]
+  url?: string
+  envVars: RegistryEnvVarView[]
+  source: string
+}
+
+export interface RegistrySearchView {
+  items: RegistryServerCandidateView[]
+  nextCursor?: string
+  total?: number
+}
+
+export interface McpPreviewView {
+  agentId: string
+  configPath: string
+  format: string
+  fragment: string
+  exists: boolean
+}
+
+export interface McpInstallResultItem {
+  agentId: string
+  agentName: string
+  ok: boolean
+  action?: string
+  configPath?: string
+  backupPath?: string | null
+  verified?: boolean
+  error?: string
+}
+
+export interface McpDriftDetailView {
+  agentId: string
+  agentName: string
+  name: string
+  configPath: string
+  state: 'drifted' | 'missing'
+  expected: string
+  actual: string
+}
+
+export interface McpDriftResultView {
+  checked: number
+  clean: number
+  drifted: number
+  missing: number
+  details: McpDriftDetailView[]
+  verifiedAt: string
+}
+
+export interface RollbackOutcomeView {
+  ok: boolean
+  agentId: string
+  name: string
+  toolType: string
+  targetPath: string
+  backupPath: string | null
+  restoredFrom: string
+  expected: string
+  actual: string
+  matchesBaseline: boolean
+  message: string
+}
+
+export interface McpInstallOutcome {
+  results: McpInstallResultItem[]
+  succeeded: number
+  failed: number
+}
+
 export const agentSkillAPI = {
   /**
    * 创建 Agent Skill（或新版本）
@@ -895,6 +1027,95 @@ export const agentSkillAPI = {
       throw new Error(result.error || '查询分发基线失败')
     }
     return (result.data ?? []) as never
+  },
+  // ==================== MCP 服务管理 ====================
+
+  /** 查询 MCP 官方注册表 */
+  async searchMcpRegistry(query: string, limit = 20): Promise<RegistrySearchView> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('mcp:searchRegistry', { query, limit }) as ApiResponse<RegistrySearchView>
+    if (!result.success || !result.data) {
+      throw new Error(result.error || '查询 MCP 注册表失败')
+    }
+    return result.data
+  },
+
+  /** 列出所有已知 Agent 的 MCP 配置目标与已装服务 */
+  async listMcpTargets(): Promise<McpTargetView[]> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('mcp:listTargets') as ApiResponse<{ targets: McpTargetView[] }>
+    if (!result.success) {
+      throw new Error(result.error || '读取 MCP 配置失败')
+    }
+    return result.data?.targets ?? []
+  },
+
+  /** 预览写入片段 */
+  async previewMcpInstall(agentId: string, spec: McpServerSpecInput): Promise<McpPreviewView> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('mcp:preview', { agentId, spec }) as ApiResponse<McpPreviewView>
+    if (!result.success || !result.data) {
+      throw new Error(result.error || '预览失败')
+    }
+    return result.data
+  },
+
+  /** 安装到多个 Agent */
+  async installMcp(
+    agentIds: string[],
+    spec: McpServerSpecInput,
+    meta?: { sourceRef?: string; version?: string },
+  ): Promise<McpInstallOutcome> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('mcp:install', {
+      agentIds,
+      spec,
+      sourceRef: meta?.sourceRef,
+      version: meta?.version,
+    }) as ApiResponse<McpInstallOutcome>
+    if (!result.data) {
+      throw new Error(result.error || '安装失败')
+    }
+    return result.data
+  },
+
+  /** 校验 MCP 配置是否被手工改过 / 删掉 */
+  async verifyMcp(): Promise<McpDriftResultView> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('mcp:verify') as ApiResponse<McpDriftResultView>
+    if (!result.success || !result.data) {
+      throw new Error(result.error || '校验 MCP 配置失败')
+    }
+    return result.data
+  },
+
+  /** 把一条分发还原到基线内容（技能从库里重新分发，MCP 从写入快照写回） */
+  async rollbackDistribution(id: string): Promise<RollbackOutcomeView> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('skill:rollbackDistribution', { id }) as ApiResponse<RollbackOutcomeView>
+    if (!result.success || !result.data) {
+      throw new Error(result.error || '回滚失败')
+    }
+    return result.data
+  },
+
+  /** 移除一条 MCP 服务 */
+  async removeMcp(agentId: string, name: string): Promise<{ backupPath: string | null; removed: boolean }> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('mcp:remove', { agentId, name }) as ApiResponse<{ backupPath: string | null; removed: boolean }>
+    if (!result.success) {
+      throw new Error(result.error || '移除失败')
+    }
+    return result.data ?? { backupPath: null, removed: false }
+  },
+
+  /** 在系统文件管理器里打开某个分发目录 */
+  async openDistributionPath(absolutePath: string): Promise<void> {
+    checkElectron()
+    const result = await getElectronAPI().invoke('skill:openDistributionPath', { absolutePath }) as ApiResponse<unknown>
+    if (!result.success) {
+      throw new Error(result.error || '打开目录失败')
+    }
   },
 }
 
