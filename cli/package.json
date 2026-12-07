@@ -1,0 +1,40 @@
+{
+  "name": "promptman-cli",
+  "version": "0.1.1",
+  "description": "CLI for PromptMan — local prompt library and verified Agent Skill / Plugin installation.",
+  "bin": {
+    "promptman": "promptman.js"
+  },
+  "files": [
+    "promptman.js",
+    "agent-install.js"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "promptman",
+    "prompts",
+    "prompt-library",
+    "ai",
+    "agent",
+    "agent-skills",
+    "cli",
+    "local-first",
+    "semantic-search"
+  ],
+  "license": "MIT",
+  "author": "Solokit Labs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Alfred-Lau/promptman-community.git",
+    "directory": "cli"
+  },
+  "homepage": "https://prompt.solokit.run/",
+  "bugs": {
+    "url": "https://github.com/Alfred-Lau/promptman-community/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

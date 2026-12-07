@@ -1,0 +1,2 @@
+[console_scripts]
+cli-anything-promptman = cli_anything.promptman.promptman_cli:main

@@ -1,0 +1,24 @@
+Metadata-Version: 2.4
+Name: cli-anything-promptman
+Version: 1.0.0
+Summary: Agent-native CLI harness for PromptMan (local-first AI prompt & Agent Skill workbench)
+Author: cli-anything
+License: MIT
+Classifier: Environment :: Console
+Classifier: Intended Audience :: Developers
+Classifier: Programming Language :: Python :: 3
+Classifier: Topic :: Utilities
+Requires-Python: >=3.10
+Requires-Dist: click>=8.0
+Provides-Extra: repl
+Requires-Dist: prompt_toolkit>=3.0; extra == "repl"
+Dynamic: author
+Dynamic: classifier
+Dynamic: description
+Dynamic: license
+Dynamic: provides-extra
+Dynamic: requires-dist
+Dynamic: requires-python
+Dynamic: summary
+
+cli-anything-promptman drives a real running PromptMan desktop app through its local HTTP API (127.0.0.1:38472): full prompt/skill CRUD, semantic search, version history, undo/redo snapshots, JSON output for agents, and an interactive REPL. Part of the CLI-Anything ecosystem (HKUDS/CLI-Anything).

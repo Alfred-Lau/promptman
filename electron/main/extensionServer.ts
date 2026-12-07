@@ -23,6 +23,7 @@ import {
   deleteAgentSkill,
   deleteAgentSkillAllVersions,
   getAgentSkillVersions,
+  incrementPromptUses,
 } from './sqlitedb'
 import type {
   AgentSkillMetadata,
@@ -556,6 +557,20 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       const out = await handleDeleteSkill(skillIdForDelete)
       if (out.success) sendJson(res, headers, 200, { success: true })
       else sendError(res, headers, out.error === '技能不存在' ? 404 : 400, out.error)
+      return
+    }
+
+    // POST /api/prompts/:id/use —— 扩展/CLI 在页面上插入成功后的使用计数上报（幂等，fire-and-forget）
+    const promptUseId = req.method === 'POST' && pathname.startsWith('/api/prompts/') && pathname.endsWith('/use')
+      ? pathname.slice('/api/prompts/'.length, -'/use'.length)
+      : null
+    if (promptUseId) {
+      try {
+        await incrementPromptUses(decodeURIComponent(promptUseId))
+        sendJson(res, headers, 200, { success: true })
+      } catch {
+        sendError(res, headers, 500, 'Failed to record usage')
+      }
       return
     }
 

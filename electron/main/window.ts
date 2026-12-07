@@ -183,8 +183,8 @@ export function createWindow(): BrowserWindow {
 
   // 加载应用
   if (isDev) {
-    // 开发环境：加载 Next.js 开发服务器
-    win.loadURL('http://localhost:4001')
+    // 开发环境：加载 Next.js 开发服务器（端口被占用时可用 PROMPTMAN_DEV_URL 覆盖）
+    win.loadURL(process.env.PROMPTMAN_DEV_URL || 'http://localhost:4001')
   } else {
     // 生产环境：
     // 1. 先加载 Splash 页面（dist-electron 通过 asarUnpack 解包）

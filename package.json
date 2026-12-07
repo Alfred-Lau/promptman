@@ -1,6 +1,6 @@
 {
   "name": "promptman",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "Local-first desktop app for AI prompts, agent skills, and teams",
   "main": "dist-electron/main/index.js",
   "author": "OFX Labs",
@@ -58,9 +58,12 @@
     "version:major": "pnpm version major",
     "lint": "eslint src",
     "type-check": "tsc --noEmit",
+    "test:skill-install": "node --import tsx --test scripts/skill-batch-install-test.ts",
     "cli": "node cli/promptman.js",
     "clear-cache": "node scripts/clear-model-cache.js",
-    "postinstall": "electron-builder install-app-deps && node scripts/patch-mac-codesign.js"
+    "postinstall": "electron-builder install-app-deps && node scripts/patch-mac-codesign.js",
+    "test:agent-install": "node --test scripts/agent-install-test.cjs",
+    "test:agent-instruction": "node --import tsx --test scripts/agent-instruction-jobs-test.ts scripts/agent-instruction-compat-test.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.5.1",
@@ -163,6 +166,10 @@
       {
         "from": "cli/promptman.js",
         "to": "cli/promptman.js"
+      },
+      {
+        "from": "cli/agent-install.js",
+        "to": "cli/agent-install.js"
       }
     ],
     "extraFiles": [

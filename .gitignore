@@ -61,3 +61,7 @@ src/lib/**/*.d.ts
 .cursor/
 
 .env*
+
+# Python
+__pycache__/
+*.pyc
