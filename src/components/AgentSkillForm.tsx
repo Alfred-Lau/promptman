@@ -10,6 +10,7 @@ import type { AgentSkillMetadata, CreateAgentSkillInput, LibraryItem, TagDefinit
 import TagPicker from '@/components/TagPicker'
 import VoiceButton from '@/components/VoiceButton'
 import SkillPackagePanel from '@/components/SkillPackagePanel'
+import SkillInstructionCreate from '@/components/SkillInstructionCreate'
 import { useLocale } from '@/lib/i18n'
 
 /** 与 prompthub-website 的 PLATFORMS_OPTIONS 保持一致 */
@@ -49,6 +50,7 @@ export default function AgentSkillForm({
   const pf = t.promptForm
   const lib = t.library
   const sp = t.skillPackage
+  const [manualCreate, setManualCreate] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [formData, setFormData] = useState({
@@ -291,8 +293,13 @@ export default function AgentSkillForm({
     }
   }
 
+  if (!skillId && !skillVersionId && !manualCreate) {
+    return <SkillInstructionCreate onManual={() => setManualCreate(true)} onCancel={onCancel} onDone={onSuccess} />
+  }
+
   return (
     <div className="agent-skill-form">
+      {!skillId && !skillVersionId && <button type="button" disabled={loading} onClick={() => setManualCreate(false)}>{locale === 'zh' ? '返回一句话安装' : 'Back to installation request'}</button>}
       <h2>{skillId ? '编辑 Agent Skill' : skillVersionId ? '创建新版本' : '创建 Agent Skill'}</h2>
 
       {error && (

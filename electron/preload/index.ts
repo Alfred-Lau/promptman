@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron'
 
 export interface ElectronAPI {
+  capabilities?: { agentInstruction: number }
   // 窗口控制
   minimize: () => void
   maximize: () => void
@@ -21,6 +22,7 @@ export interface ElectronAPI {
 const listenerMap = new Map<(...args: any[]) => void, (_event: IpcRendererEvent, ...args: any[]) => void>()
 
 const electronAPI: ElectronAPI = {
+  capabilities: { agentInstruction: 1 },
   // 窗口控制
   minimize: () => ipcRenderer.send('window:minimize'),
   maximize: () => ipcRenderer.send('window:maximize'),
