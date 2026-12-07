@@ -26,6 +26,10 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install
+        env:
+          # onnxruntime-node 的 postinstall 会从 NuGet 拉 CUDA EP 二进制，
+          # Linux 上该制品不存在会 404 导致安装失败；CI 只跑 lint/typecheck，跳过即可
+          ONNXRUNTIME_NODE_INSTALL: skip
 
       - name: ESLint
         run: pnpm lint
