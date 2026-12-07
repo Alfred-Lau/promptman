@@ -171,7 +171,7 @@ fi
 
 # ---------- 7. 后续 ----------
 step "7/7 后续动作"
-REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || echo "Alfred-Lau/promptman-community")"
+REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || echo "Alfred-Lau/promptman")"
 cat <<EOF
 
   CI 已触发，macOS 构建约 10–15 分钟：
