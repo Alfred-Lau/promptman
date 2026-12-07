@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { X, Download } from "lucide-react";
 import { useLocale } from "@/lib/i18n";
 import { normalizeUpdaterReleaseNotes } from "@/lib/updaterReleaseNotes";
+import { ReleaseNotesView } from "./ReleaseNotesView";
 import {
   PROMPTMAN_OPEN_SETTINGS_EVENT,
   type PromptmanOpenSettingsDetail,
@@ -83,9 +84,9 @@ export function UpdateAvailableToast() {
       </p>
       <div className="update-available-toast__notes">
         <span className="update-available-toast__notes-label">{s.updateReleaseNotesLabel}</span>
-        <pre className="update-available-toast__notes-body">
-          {notesText ?? s.updateToastNoNotes}
-        </pre>
+        <div className="update-available-toast__notes-body">
+          <ReleaseNotesView notes={notesText} fallback={s.updateToastNoNotes} />
+        </div>
       </div>
       <div className="update-available-toast__actions">
         <button type="button" className="update-available-toast__btn update-available-toast__btn--primary" onClick={openUpdateSettings}>

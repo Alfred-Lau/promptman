@@ -1,6 +1,7 @@
 "use client";
 
 import ApiEndpointProfiles from "./ApiEndpointProfiles";
+import { ReleaseNotesView } from "./ReleaseNotesView";
 import { useState, useEffect } from "react";
 import {
   Github,
@@ -2107,7 +2108,7 @@ export default function Settings({
                     {updateReleaseNotes && (
                       <div className="update-release-notes">
                         <h4>{s.updateReleaseNotesLabel}</h4>
-                        <div className="release-notes-content">{updateReleaseNotes}</div>
+                        <ReleaseNotesView notes={updateReleaseNotes} className="release-notes-content" />
                       </div>
                     )}
                     <button className="btn btn-primary" onClick={handleDownloadUpdate}>

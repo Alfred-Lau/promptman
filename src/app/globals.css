@@ -596,3 +596,123 @@ a {
 [data-theme="light"] .agent-ic-kiro {
   color: #7c3aed;
 }
+
+/* ===================================
+   Release Notes（更新说明富文本）
+   =================================== */
+.release-notes-rich {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 6px;
+  word-break: break-word;
+}
+
+.release-notes-rich > *:first-child {
+  margin-top: 0;
+}
+
+.release-notes-rich > *:last-child {
+  margin-bottom: 0;
+}
+
+.release-notes-rich h2,
+.release-notes-rich h3,
+.release-notes-rich h4 {
+  color: var(--text-primary);
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 14px 0 6px;
+}
+
+.release-notes-rich h2 {
+  font-size: 14px;
+}
+
+.release-notes-rich h3 {
+  font-size: 13.5px;
+}
+
+.release-notes-rich h4 {
+  font-size: 13px;
+}
+
+.release-notes-rich p {
+  margin: 0 0 8px;
+}
+
+.release-notes-rich ul,
+.release-notes-rich ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.release-notes-rich li {
+  margin: 2px 0;
+}
+
+.release-notes-rich li::marker {
+  color: var(--text-tertiary);
+}
+
+.release-notes-rich strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.release-notes-rich em {
+  font-style: italic;
+}
+
+.release-notes-rich code {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.release-notes-rich pre {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow-x: auto;
+}
+
+.release-notes-rich pre code {
+  padding: 0;
+  background: none;
+}
+
+.release-notes-rich a {
+  color: var(--accent-color);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.release-notes-rich a:hover {
+  color: var(--accent-hover);
+}
+
+.release-notes-rich hr {
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  margin: 10px 0;
+}
+
+[data-theme="light"] .release-notes-rich code,
+[data-theme="light"] .release-notes-rich pre {
+  background: rgba(15, 15, 18, 0.06);
+}
+
+[data-theme="light"] .release-notes-rich hr {
+  border-top-color: rgba(15, 15, 18, 0.1);
+}
+
+.update-available-toast__notes-body {
+  margin-top: 6px;
+}
