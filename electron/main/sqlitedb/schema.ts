@@ -204,12 +204,24 @@ CREATE TABLE IF NOT EXISTS agent_distribution (
   status        TEXT NOT NULL DEFAULT 'applied', -- applied / conflicted / removed / reverted
   source_ref    TEXT NOT NULL DEFAULT '',  -- 来源（如库 skillId、远程 commit Sha）
   backup_dir    TEXT,                      -- 覆盖前备份目录（存在覆盖行为时记录）
+  -- v8：工具维度与版本契约（支撑更新、漂移检测、回滚、多 Agent 一致性）
+  tool_type     TEXT NOT NULL DEFAULT 'skill',  -- skill / mcp / cli / plugin / bundle
+  version       TEXT NOT NULL DEFAULT '',       -- 分发时的工具版本（version_label 或云端版本）
+  checksum      TEXT NOT NULL DEFAULT '',       -- 写入内容指纹（目录级 sha256 前 16 位），用于漂移检测
+  target_scope  TEXT NOT NULL DEFAULT 'global', -- global（Agent 全局目录）/ project（项目内）
+  last_checked_at TEXT,                         -- 最近一次体检时间
+  drift_state   TEXT NOT NULL DEFAULT '',       -- '' 未校验 / clean 一致 / drifted 内容被改 / missing 目录丢失
+  -- v10：回滚基线。checksum 只能证明「变了」，要还原还得知道「原来是什么」
+  -- MCP 存条目 JSON（很小）；技能留空，回滚时从 agent_skills 重新分发
+  baseline_content TEXT NOT NULL DEFAULT '',
   installed_at  TEXT NOT NULL,
   updated_at    TEXT NOT NULL,
   removed_at    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_agent_distribution_agent ON agent_distribution(agent_id, folder_name);
 CREATE INDEX IF NOT EXISTS idx_agent_distribution_skill ON agent_distribution(skill_id);
+-- idx_agent_distribution_tool 依赖 v8 才加上的 tool_type。
+-- CREATE TABLE IF NOT EXISTS 不会给旧库补列，所以这个索引在 initDB 的 ALTER 之后再建。
 
 -- ==================== gateway_usage 表（Agent 统一网关运行时计量） ====================
 -- 只记录元数据（时间/Agent/模型/token/成本/延迟/状态），不记录请求或响应内容（隐私）。

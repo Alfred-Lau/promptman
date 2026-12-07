@@ -173,9 +173,57 @@ export function initDB(): void {
     { table: 'tag_definitions', name: 'dimension', sql: "TEXT NOT NULL DEFAULT ''" },
     // v7 migration: Prompt 变量模板元数据（{{var}} 自动提取，值不落库）
     { table: 'prompts', name: 'variables', sql: "TEXT NOT NULL DEFAULT '[]'" },
+    // v8 migration: 分发记录的工具维度与版本契约（支撑更新/漂移检测/回滚/多 Agent 一致性）
+    { table: 'agent_distribution', name: 'tool_type', sql: "TEXT NOT NULL DEFAULT 'skill'" },
+    { table: 'agent_distribution', name: 'version', sql: "TEXT NOT NULL DEFAULT ''" },
+    { table: 'agent_distribution', name: 'checksum', sql: "TEXT NOT NULL DEFAULT ''" },
+    { table: 'agent_distribution', name: 'target_scope', sql: "TEXT NOT NULL DEFAULT 'global'" },
+    { table: 'agent_distribution', name: 'last_checked_at', sql: 'TEXT' },
   ]) {
     try {
       dbInstance.exec(`ALTER TABLE ${col.table} ADD COLUMN ${col.name} ${col.sql}`);
+    } catch {
+      // column already exists
+    }
+  }
+
+  // tool_type 是后加的列。索引若写进 SCHEMA_SQL，旧库会在 exec 阶段报
+  // "no such column: tool_type"，后面的 ALTER 跑不到，窗口也就创建不了。
+  dbInstance.exec(
+    `CREATE INDEX IF NOT EXISTS idx_agent_distribution_tool ON agent_distribution(tool_type, status)`
+  );
+
+  // v8 回填：历史分发记录（v8 之前只有 skill）补齐工具类型与版本。
+  // version 取库内该 skill 的 version_label（v1.0 / v1.2.0 等），取不到就留空——
+  // 留空代表「未知」，不能默认成 v1.0，否则会把未知误报成版本漂移。
+  try {
+    dbInstance.exec(`
+      UPDATE agent_distribution
+         SET tool_type = 'skill'
+       WHERE tool_type IS NULL OR tool_type = ''
+    `);
+    dbInstance.exec(`
+      UPDATE agent_distribution
+         SET version = COALESCE((
+               SELECT s.version_label FROM agent_skills s
+                WHERE s.skill_id = agent_distribution.skill_id
+                  AND s.is_current_version = 1
+                LIMIT 1
+             ), '')
+       WHERE version IS NULL OR version = ''
+    `);
+  } catch (e) {
+    console.warn('[SQLiteDB] agent_distribution v8 backfill:', e);
+  }
+
+  // v9 migration: 体检结果（校验和对比后落状态，供矩阵着色与问题筛选）
+  // v10: 回滚基线内容（MCP 条目 JSON；技能留空，从 agent_skills 重新分发）
+  for (const col of [
+    { name: 'drift_state', sql: "TEXT NOT NULL DEFAULT ''" },
+    { name: 'baseline_content', sql: "TEXT NOT NULL DEFAULT ''" },
+  ]) {
+    try {
+      dbInstance.exec(`ALTER TABLE agent_distribution ADD COLUMN ${col.name} ${col.sql}`);
     } catch {
       // column already exists
     }
