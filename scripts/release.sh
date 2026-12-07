@@ -49,7 +49,7 @@ step "1/7 检查仓库状态"
 [[ -z "$(git status --porcelain)" ]] || die "工作区有未提交改动，先提交或 stash 再发版"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 if [[ "$BRANCH" != "main" ]]; then
-  warn "当前分支是 $BRANCH，不是 main；确认要在这个分支发版？"
+  warn "当前分支是 ${BRANCH}，不是 main；确认要在这个分支发版？"
 fi
 if git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
   die "本地已存在 tag v${VERSION}"
