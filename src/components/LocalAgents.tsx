@@ -1236,9 +1236,9 @@ export function AgentDetail({
           width: 100%; justify-content: space-between; text-align: left; padding: 10px; height: auto !important;
           display: flex; align-items: center; gap: 10px;
         }
-        .agent-file-main { min-width: 0; display: flex; flex-direction: column; }
-        .agent-file-main strong { font-size: 13px; font-weight: 600; }
-        .agent-file-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+        .agent-file-main { min-width: 0; flex: 1; display: flex; flex-direction: column; align-items: stretch; text-align: left; }
+        .agent-file-main strong { font-size: 13px; font-weight: 600; max-width: 100%; }
+        .agent-file-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
         .agent-file-action { color: var(--accent-color); font-size: 12px; flex-shrink: 0; }
         .agent-confirm { margin-top: 12px; padding: 12px; border: 1px solid var(--danger, #e11d48); border-radius: 8px; }
         .agent-confirm strong { font-size: 13px; }
