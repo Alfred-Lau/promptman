@@ -17,11 +17,12 @@ type UpdaterStatusPayload = {
 };
 
 export function UpdateAvailableToast() {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const s = t.settings;
   const [open, setOpen] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
-  const [notesText, setNotesText] = useState<string | null>(null);
+  const [rawNotes, setRawNotes] = useState<unknown>(null);
+  const notesText = normalizeUpdaterReleaseNotes(rawNotes,version ?? undefined,locale);
   const lastToastVersionRef = useRef<string | null>(null);
 
   const dismiss = useCallback(() => setOpen(false), []);
@@ -45,9 +46,8 @@ export function UpdateAvailableToast() {
       if (lastToastVersionRef.current === v) return;
       lastToastVersionRef.current = v;
 
-      const notes = normalizeUpdaterReleaseNotes(data.releaseNotes);
       setVersion(v);
-      setNotesText(notes);
+      setRawNotes(data.releaseNotes);
       setOpen(true);
     };
 

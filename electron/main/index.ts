@@ -13,7 +13,10 @@ import { startGatewayServer, stopGatewayServer } from './gatewayServer'
 import { ensureCliSymlink, ensureCliToken } from './cliAuth'
 import { initDB, closeDB } from './sqlitedb/db'
 import { migrateLegacyTagsToDefinitions } from './sqlitedb/tags'
-import { ensureDefaultDataRootPreference } from './dataPaths'
+import { versionNotice } from './versionNotice'
+import { existsSync } from 'fs'
+import { join } from 'path'
+import { getDataRoot, ensureDefaultDataRootPreference } from './dataPaths'
 import { store } from './store'
 import { syncAgentSkillsFromCustomPaths } from './skillPathSync'
 import { syncPromptsFromCustomPaths } from './promptPathSync'
@@ -48,6 +51,12 @@ function initializeApp() {
   app.whenReady().then(async () => {
     ensureDefaultDataRootPreference()
     // 初始化 SQLite 数据库（同步建表，嵌入式无连接延迟）
+    const notice = versionNotice(app.getPath('userData'), app.getVersion(), existsSync(join(getDataRoot(), 'promptman.db')))
+    ipcMain.handle('app:versionNotice', (event, seen?: string) => {
+      if (event.sender !== getMainWindow()?.webContents || event.senderFrame !== event.sender.mainFrame) return null
+      if (seen && seen === notice.get()) notice.acknowledge()
+      return notice.get()
+    })
     initDB()
 
     mainWindow = createWindow()

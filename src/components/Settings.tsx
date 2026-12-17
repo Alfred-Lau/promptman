@@ -162,7 +162,7 @@ export default function Settings({
   onLogout,
   initialSection,
 }: SettingsProps) {
-  const { t, setTheme, setLocale } = useLocale();
+  const { t, locale, setTheme, setLocale } = useLocale();
   const s = t.settings
   const [settings, setSettings] = useState<AppSettings>({
     github: { clientId: "", clientSecret: "" },
@@ -199,7 +199,9 @@ export default function Settings({
   const [updateProgress, setUpdateProgress] = useState<number>(0);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [currentVersion, setCurrentVersion] = useState<string>("0.0.0");
-  const [updateReleaseNotes, setUpdateReleaseNotes] = useState<string | null>(null);
+  const installedNotes = normalizeUpdaterReleaseNotes(null, currentVersion, locale);
+  const [rawNotes, setRawNotes] = useState<unknown>(null);
+  const updateReleaseNotes = normalizeUpdaterReleaseNotes(rawNotes, updateVersion ?? undefined, locale);
 
   const [dataPaths, setDataPaths] = useState<AppDataPaths | null>(null);
   const [dataRootModeChoice, setDataRootModeChoice] =
@@ -221,16 +223,19 @@ export default function Settings({
 
     // 监听自动更新状态事件
     if (typeof window !== "undefined" && window.electronAPI) {
+      let waitingForState = true;
       const handleUpdateStatus = (data: Record<string, unknown>) => {
+        waitingForState = false;
         const status = data.status as string;
         setUpdateStatus(status);
 
         if (status === "available") {
           setUpdateVersion(data.version as string);
-          setUpdateReleaseNotes(normalizeUpdaterReleaseNotes(data.releaseNotes));
+          setRawNotes(data.releaseNotes);
         } else if (status === "downloading") {
           setUpdateProgress(data.percent as number || 0);
         } else if (status === "downloaded") {
+          setRawNotes(data.releaseNotes);
           setUpdateVersion(data.version as string);
         } else if (status === "error") {
           setUpdateError(data.error as string);
@@ -238,8 +243,18 @@ export default function Settings({
       };
 
       window.electronAPI.on("updater:status", handleUpdateStatus);
+      // The settings panel may open after the update event has already fired.
+      window.electronAPI.invoke("updater:getState").then(({data}) => {
+        if (!waitingForState || !data?.version) return;
+        if (["available", "downloading", "downloaded"].includes(data.status)) {
+          setUpdateVersion(data.version);
+          setRawNotes(data.releaseNotes);
+          handleUpdateStatus({...data, percent: data.progress?.percent});
+        }
+      }).catch(console.warn);
 
       return () => {
+        waitingForState = false;
         window.electronAPI.removeListener("updater:status", handleUpdateStatus);
       };
     }
@@ -2067,6 +2082,12 @@ export default function Settings({
                 </p>
               </div>
 
+              {installedNotes && (
+                <details className="update-release-notes">
+                  <summary style={{cursor:"pointer"}}>v{currentVersion} · {s.updateReleaseNotesLabel}</summary>
+                  <ReleaseNotesView notes={installedNotes} className="release-notes-content" />
+                </details>
+              )}
               {/* 更新状态面板 */}
               <div className="update-status-card">
                 {/* 空闲状态 */}
@@ -2148,6 +2169,7 @@ export default function Settings({
                     <p>
                       {s.updateDownloadedDesc} <strong>v{updateVersion}</strong> {s.updateDownloadedDesc2}
                     </p>
+                    <ReleaseNotesView notes={updateReleaseNotes} fallback={s.updateToastNoNotes} className="release-notes-content" />
                     <button className="btn btn-primary" onClick={handleInstallUpdate}>
                       <RotateCw size={16} />
                       {s.updateInstallBtn}

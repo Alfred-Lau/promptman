@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { VersionNotice } from "./VersionNotice";
 import { UpdateAvailableToast } from "@/components/UpdateAvailableToast";
 
 /**
@@ -19,6 +20,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <>
       {children}
       <UpdateAvailableToast />
+      <VersionNotice />
     </>
   );
 }

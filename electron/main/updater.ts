@@ -245,6 +245,7 @@ export function setupAutoUpdater() {
       data: {
         status: updateState.status,
         version: updateState.info?.version || null,
+        releaseNotes: updateState.info?.releaseNotes,
         progress: updateState.progress
           ? {
               percent: updateState.progress.percent,

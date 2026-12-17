@@ -1,4 +1,15 @@
 'use client';
+import {
+  Search,
+  ChevronRight,
+  FolderOpen,
+  RefreshCw,
+  Layers,
+  X,
+  FileCode2,
+  Plug,
+  Check,
+} from 'lucide-react';
 import { useEffect, useState, useRef } from 'react';
 import { getElectronAPI } from '@/lib/electron';
 import { agentSkillAPI } from '@/lib/seekdb/api';
@@ -32,6 +43,10 @@ export default function CapabilityPanel({
   const [project, setProject] = useState('');
   const [checkedAt, setCheckedAt] = useState('');
   const [checking, setChecking] = useState(false);
+  const [query, setQuery] = useState('');
+  const [batch, setBatch] = useState(false);
+  const [skillQuery, setSkillQuery] = useState('');
+  const [selectedOnly, setSelectedOnly] = useState(false);
   const [filter, setFilter] = useState(false);
   const [marks, setMarks] = useState<Record<string, string>>({});
   const [message, setMessage] = useState('');
@@ -158,11 +173,23 @@ export default function CapabilityPanel({
       setBusy(false);
     }
   }
+  const isIssue = (r: Finding) =>
+    r.comparison === 'different' ||
+    !['untracked', 'baseline'].includes(r.status);
+  const issues = rows.filter(isIssue).length;
   const visible = rows.filter(
     (r) =>
-      !filter ||
-      r.comparison === 'different' ||
-      !['untracked', 'baseline'].includes(r.status),
+      (!filter || isIssue(r)) &&
+      [r.name, r.path, r.scope].some((v) =>
+        v.toLowerCase().includes(query.trim().toLowerCase()),
+      ),
+  );
+  const matches = skills.filter(
+    (s) =>
+      (!selectedOnly || selected.includes(s.skillId)) &&
+      [s.name, s.sourcePath].some((v) =>
+        v?.toLowerCase().includes(skillQuery.trim().toLowerCase()),
+      ),
   );
   const unresolved = plan.filter(
     (i) => i.target.state === 'conflict' && !i.decision,
@@ -174,308 +201,422 @@ export default function CapabilityPanel({
       : [...values, id];
   }
   return (
-    <div className="agent-panel checks">
-      <p>
-        {t(
-          '检查文件和分发记录。宿主是否加载仍需手动验证。',
-          'Checks files and distribution records. Verify host loading manually.',
-        )}
-      </p>
-      <p>
-        {project ||
-          t(
-            '未选择项目，仅检查用户目录',
-            'No project selected. Checking user folders only.',
-          )}
-      </p>
-      {checkedAt && (
-        <small>
-          {t('最近检查 ', 'Last check ')}
-          {checkedAt}
-        </small>
-      )}
-      {!checking && checkedAt && !rows.length && (
-        <p>{t('未发现匹配资源', 'No matching resources')}</p>
-      )}
-      <button disabled={checking} onClick={() => void scan('choose')}>
-        {t('选择项目', 'Choose project')}
-      </button>
-      {project && (
-        <button disabled={checking} onClick={() => void scan('release')}>
-          {t('移除项目', 'Release project')}
-        </button>
-      )}
-      <button onClick={() => void scan(checking ? 'cancel' : 'refresh')}>
-        {checking ? t('取消', 'Cancel') : t('重新检查', 'Check again')}
-      </button>
-      <label>
-        <input
-          type="checkbox"
-          checked={filter}
-          onChange={() => {
-            setFilter(!filter);
-            setPage(0);
+    <div className="pm-check">
+      <header>
+        <div className="pm-grow">
+          <h3>
+            {batch
+              ? t('批量安装', 'Batch install')
+              : t('检查结果', 'Inspection results')}
+          </h3>
+          <p>
+            {batch
+              ? t(
+                  '安装到所选工具的全局技能目录，预览后再确认。',
+                  'Preview changes before installing to global skill folders.',
+                )
+              : t(
+                  '检查文件和分发记录，加载状态需在宿主中验证。',
+                  'Checks files and distribution records. Verify loading in the host.',
+                )}
+          </p>
+        </div>
+        <button
+          className={batch ? '' : 'pm-primary'}
+          disabled={busy}
+          onClick={() => {
+            setBatch(!batch);
+            setMessage('');
+            setPlan([]);
           }}
-        />
-        {t('只看问题', 'Issues only')}
-      </label>
+        >
+          {batch ? <X size={15} /> : <Layers size={15} />}
+          {batch
+            ? t('返回检查', 'Back to results')
+            : t('批量安装', 'Batch install')}
+        </button>
+      </header>
       <div role="status">{message}</div>
-      {visible.length > 50 && (
-        <nav>
-          <button disabled={!page} onClick={() => setPage(page - 1)}>
-            ←
-          </button>{' '}
-          {page + 1} / {Math.ceil(visible.length / 50)}{' '}
-          <button
-            disabled={(page + 1) * 50 >= visible.length}
-            onClick={() => setPage(page + 1)}
-          >
-            →
-          </button>
-        </nav>
-      )}
-      <section>
-        {visible.slice(page * 50, page * 50 + 50).map((r, i) => {
-          const key = JSON.stringify([agent, project, r.path, r.name, r.hash]);
-          return (
-            <details key={key + i}>
-              <summary>
-                {r.name} ·{' '}
-                {[r.scope, ...(r.aliases ?? [])].map(label).join(' / ')} ·{' '}
-                {label(r.status)} {r.comparison && label(r.comparison)}{' '}
-                {marks[key] ? '✓' : ''}
-              </summary>
-              <p>{r.path}</p>
-              <small>
-                {r.version || t('未声明版本', 'Unversioned')} {r.hash}
-              </small>
-              <p>{r.files?.join(' · ')}</p>
-              {r.differences?.length ? (
-                <div>
-                  {t(
-                    '差异文件 · SHA256 前 12 位，— 表示缺失',
-                    'Changed files · SHA256 prefix, — means missing',
-                  )}
-                  {r.differences.map((f) => (
-                    <p key={f}>{f}</p>
-                  ))}
-                </div>
-              ) : null}
-              {scanId &&
-                r.comparison === 'different' &&
-                rows
-                  .filter(
-                    (other) =>
-                      other !== r &&
-                      other.comparison === 'different' &&
-                      other.name.toLowerCase() === r.name.toLowerCase(),
-                  )
-                  .map((other) => (
-                    <button
-                      key={other.path}
-                      onClick={() => void compare(r, other)}
+      {!batch && (
+        <>
+          <div className="pm-scope">
+            <FolderOpen size={19} />
+            <div className="pm-grow">
+              <strong title={project}>
+                {project || t('仅用户目录', 'User folders only')}
+              </strong>
+              <p>
+                {checking
+                  ? t('正在检查…', 'Checking…')
+                  : checkedAt
+                    ? t('最近检查 ', 'Last check ') + checkedAt
+                    : t(
+                        '选择项目以检查项目目录',
+                        'Choose a project to include its folders',
+                      )}
+              </p>
+            </div>
+            {project && (
+              <button disabled={checking} onClick={() => void scan('release')}>
+                {t('移除项目', 'Release project')}
+              </button>
+            )}
+            <button disabled={checking} onClick={() => void scan('choose')}>
+              {project
+                ? t('切换项目', 'Choose project')
+                : t('选择项目', 'Choose project')}
+            </button>
+            <button onClick={() => void scan(checking ? 'cancel' : 'refresh')}>
+              <RefreshCw size={14} />
+              {checking ? t('取消', 'Cancel') : t('重新检查', 'Check again')}
+            </button>
+          </div>
+          <div className="pm-bar">
+            <button
+              aria-pressed={!filter}
+              onClick={() => {
+                setFilter(false);
+                setPage(0);
+              }}
+            >
+              {t('全部', 'All')} <b>{rows.length}</b>
+            </button>
+            <button
+              aria-pressed={filter}
+              onClick={() => {
+                setFilter(true);
+                setPage(0);
+              }}
+            >
+              {t('只看问题', 'Issues only')}{' '}
+              <b className={issues ? 'attention' : ''}>{issues}</b>
+            </button>
+            <label className="pm-search">
+              <Search size={15} />
+              <input
+                type="search"
+                aria-label={t('搜索检查结果', 'Search results')}
+                placeholder={t('搜索名称或路径', 'Search name or path')}
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(0);
+                }}
+              />
+            </label>
+          </div>
+          {!visible.length && !checking && (
+            <p className="pm-empty">
+              {query
+                ? t('没有匹配结果', 'No matches')
+                : filter
+                  ? t('没有需要处理的问题', 'No issues found')
+                  : t('未发现匹配资源', 'No matching resources')}
+            </p>
+          )}
+          {visible.length > 50 && (
+            <nav>
+              <button disabled={!page} onClick={() => setPage(page - 1)}>
+                ←
+              </button>{' '}
+              {page + 1} / {Math.ceil(visible.length / 50)}{' '}
+              <button
+                disabled={(page + 1) * 50 >= visible.length}
+                onClick={() => setPage(page + 1)}
+              >
+                →
+              </button>
+            </nav>
+          )}
+          <section>
+            {visible.slice(page * 50, page * 50 + 50).map((r, i) => {
+              const key = JSON.stringify([
+                agent,
+                project,
+                r.path,
+                r.name,
+                r.hash,
+              ]);
+              return (
+                <details key={key + i}>
+                  <summary>
+                    <ChevronRight className="chevron" size={14} />
+                    {r.scope === 'MCP' ? (
+                      <Plug size={16} />
+                    ) : (
+                      <FileCode2 size={16} />
+                    )}
+                    <strong title={r.name}>{r.name}</strong>
+                    {marks[key] && <span className="verified">✓</span>}
+                    <span className="scope">
+                      {[r.scope, ...(r.aliases ?? [])].map(label).join(' / ')}
+                    </span>
+                    <span
+                      className={
+                        'state ' +
+                        (isIssue(r)
+                          ? 'attention'
+                          : r.status === 'baseline' || r.comparison === 'same'
+                            ? 'verified'
+                            : '')
+                      }
                     >
-                      {t('对比', 'Compare')} SKILL.md · {other.path}
-                    </button>
-                  ))}
-              {diff && diff.row === r && (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(2,minmax(0,1fr))',
-                    gap: 8,
-                    maxHeight: 300,
-                    overflow: 'auto',
-                  }}
-                >
-                  {[r, diff.other].map((item, index) => (
-                    <div key={item.path}>
-                      <strong>{item.path}</strong>
-                      <pre
+                      {label(
+                        r.comparison === 'different' ? 'different' : r.status,
+                      )}
+                    </span>
+                  </summary>
+                  <div className="pm-meta">
+                    {r.comparison && (
+                      <p>
+                        {label(r.status)} · {label(r.comparison)}
+                      </p>
+                    )}
+                    <p>{r.path}</p>
+                    <small>
+                      {r.version || t('未声明版本', 'Unversioned')} {r.hash}
+                    </small>
+                    <p>{r.files?.join(' · ')}</p>
+                    {r.differences?.length ? (
+                      <div>
+                        {t(
+                          '差异文件 · SHA256 前 12 位，— 表示缺失',
+                          'Changed files · SHA256 prefix, — means missing',
+                        )}
+                        {r.differences.map((f) => (
+                          <p key={f}>{f}</p>
+                        ))}
+                      </div>
+                    ) : null}
+                    {scanId &&
+                      r.comparison === 'different' &&
+                      rows
+                        .filter(
+                          (other) =>
+                            other !== r &&
+                            other.comparison === 'different' &&
+                            other.name.toLowerCase() === r.name.toLowerCase(),
+                        )
+                        .map((other) => (
+                          <button
+                            key={other.path}
+                            onClick={() => void compare(r, other)}
+                          >
+                            {t('对比', 'Compare')} SKILL.md · {other.path}
+                          </button>
+                        ))}
+                    {diff && diff.row === r && (
+                      <div
                         style={{
-                          whiteSpace: 'pre-wrap',
-                          overflowWrap: 'anywhere',
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(2,minmax(0,1fr))',
+                          gap: 8,
+                          maxHeight: 300,
+                          overflow: 'auto',
                         }}
                       >
-                        {diff.text[index]}
-                      </pre>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {r.hash && !marks[key] && (
-                <p>
-                  {t(
-                    '宿主状态未知，请重新加载后核对名称、路径和版本。',
-                    'Host status unknown. Reload and verify name, path and version.',
-                  )}
-                </p>
-              )}
-              {Object.entries(marks).map(([prior, time]) => {
-                if (!time || prior === key) return null;
-                const [host, root, path, name, hash] = JSON.parse(prior);
-                if (
-                  host !== agent ||
-                  root !== project ||
-                  path !== r.path ||
-                  name !== r.name
-                )
-                  return null;
-                return (
-                  <p key={prior}>
-                    {t('旧版本手动确认 ', 'Previously verified manually ')}
-                    {time} · {hash.slice(0, 12)}
+                        {[r, diff.other].map((item, index) => (
+                          <div key={item.path}>
+                            <strong>{item.path}</strong>
+                            <pre
+                              style={{
+                                whiteSpace: 'pre-wrap',
+                                overflowWrap: 'anywhere',
+                              }}
+                            >
+                              {diff.text[index]}
+                            </pre>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {r.hash && !marks[key] && (
+                      <p>
+                        {t(
+                          '宿主状态未知，请重新加载后核对名称、路径和版本。',
+                          'Host status unknown. Reload and verify name, path and version.',
+                        )}
+                      </p>
+                    )}
+                    {Object.entries(marks).map(([prior, time]) => {
+                      if (!time || prior === key) return null;
+                      const [host, root, path, name, hash] = JSON.parse(prior);
+                      if (
+                        host !== agent ||
+                        root !== project ||
+                        path !== r.path ||
+                        name !== r.name
+                      )
+                        return null;
+                      return (
+                        <p key={prior}>
+                          {t(
+                            '旧版本手动确认 ',
+                            'Previously verified manually ',
+                          )}
+                          {time} · {hash.slice(0, 12)}
+                        </p>
+                      );
+                    })}
+                    {r.hash && (
+                      <button
+                        onClick={() =>
+                          setMarks({
+                            ...marks,
+                            [key]: marks[key]
+                              ? ''
+                              : new Date().toLocaleString(),
+                          })
+                        }
+                      >
+                        {marks[key]
+                          ? t('撤销手动确认 ', 'Undo manual check ') +
+                            marks[key]
+                          : t(
+                              '我已在宿主手动验证',
+                              'Verified manually in host',
+                            )}
+                      </button>
+                    )}
+                  </div>
+                </details>
+              );
+            })}
+          </section>
+        </>
+      )}
+      {batch && (
+        <fieldset disabled={busy}>
+          <div className="pm-bar">
+            <strong>{t('目标工具', 'Install to')}</strong>
+            {['claude', 'codex'].map((id) => (
+              <button
+                key={id}
+                aria-pressed={hosts.includes(id)}
+                onClick={() => setHosts(toggle(hosts, id))}
+              >
+                {hosts.includes(id) && <Check size={14} />}
+                {id === 'claude' ? 'Claude Code' : 'Codex'}
+              </button>
+            ))}
+          </div>
+          <div className="pm-bar">
+            <label className="pm-search">
+              <Search size={15} />
+              <input
+                type="search"
+                aria-label={t('搜索技能库', 'Search library')}
+                placeholder={t('搜索技能名称或路径', 'Search skills or paths')}
+                value={skillQuery}
+                onChange={(e) => setSkillQuery(e.target.value)}
+              />
+            </label>
+            <button
+              aria-pressed={selectedOnly}
+              onClick={() => setSelectedOnly(!selectedOnly)}
+            >
+              {t('仅看已选', 'Selected only')} · {selected.length}
+            </button>
+            <button
+              disabled={!selected.length}
+              onClick={() => {
+                setSelected([]);
+                setSelectedOnly(false);
+                setPlan([]);
+              }}
+            >
+              {t('清空', 'Clear')}
+            </button>
+          </div>
+          <div className="pm-options">
+            {!matches.length && (
+              <p className="pm-empty">
+                {t('暂无匹配技能', 'No matching skills')}
+              </p>
+            )}
+            {matches.map((s) => (
+              <label key={s.skillId}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(s.skillId)}
+                  onChange={() => setSelected(toggle(selected, s.skillId))}
+                />
+                <div className="pm-grow">
+                  <strong title={s.name}>{s.name}</strong>
+                  <p title={s.sourcePath || s.skillId}>
+                    {s.sourcePath || s.versionLabel || s.skillId}
                   </p>
-                );
-              })}
-              {r.hash && (
-                <button
-                  onClick={() =>
-                    setMarks({
-                      ...marks,
-                      [key]: marks[key] ? '' : new Date().toLocaleString(),
-                    })
+                </div>
+              </label>
+            ))}
+          </div>
+          <div className="pm-bar">
+            <span className="pm-grow">
+              {selected.length} {t('个技能', 'skills')} × {hosts.length}{' '}
+              {t('个工具', 'agents')}
+            </span>
+            <button
+              className="pm-primary"
+              disabled={!selected.length || !hosts.length}
+              onClick={() => void preview()}
+            >
+              {t('预览安装', 'Preview')}
+            </button>
+          </div>
+          {plan.map((p, i) => (
+            <div className="pm-plan" key={i}>
+              {p.target.skillDir} · {p.target.error ?? label(p.target.state)}
+              {p.target.state === 'conflict' && (
+                <select
+                  value={p.decision ?? ''}
+                  onChange={(e) =>
+                    setPlan(
+                      plan.map((item) =>
+                        item === p
+                          ? {
+                              ...p,
+                              decision: e.target
+                                .value as SkillInstallRequest['decision'],
+                            }
+                          : item,
+                      ),
+                    )
                   }
                 >
-                  {marks[key]
-                    ? t('撤销手动确认 ', 'Undo manual check ') + marks[key]
-                    : t('我已在宿主手动验证', 'Verified manually in host')}
-                </button>
+                  <option value="">{t('待决定', 'Pending')}</option>
+                  <option value="keep">{t('保留', 'Keep')}</option>
+                  <option value="replace">
+                    {t('备份并替换', 'Backup and replace')}
+                  </option>
+                </select>
               )}
-            </details>
-          );
-        })}
-      </section>
-      <h3>
-        {t(
-          '从技能库批量安装到全局目录',
-          'Batch install from library to global folders',
-        )}
-      </h3>
-      <fieldset disabled={busy}>
-        <section>
-          {skills.map((s) => (
-            <label key={s.skillId}>
-              <input
-                type="checkbox"
-                checked={selected.includes(s.skillId)}
-                onChange={() => setSelected(toggle(selected, s.skillId))}
-              />
-              {s.name}
-            </label>
+            </div>
           ))}
-        </section>
-        {['claude', 'codex'].map((id) => (
-          <label key={id}>
-            <input
-              type="checkbox"
-              checked={hosts.includes(id)}
-              onChange={() => setHosts(toggle(hosts, id))}
-            />
-            {id}
-          </label>
-        ))}
-        <button
-          disabled={!selected.length || !hosts.length}
-          onClick={() => void preview()}
-        >
-          {t('预览', 'Preview')}
-        </button>
-        {plan.map((p, i) => (
-          <div key={i}>
-            {p.target.skillDir} · {p.target.error ?? p.target.state}
-            {p.target.state === 'conflict' && (
-              <select
-                value={p.decision ?? ''}
-                onChange={(e) =>
-                  setPlan(
-                    plan.map((item) =>
-                      item === p
-                        ? {
-                            ...p,
-                            decision: e.target
-                              .value as SkillInstallRequest['decision'],
-                          }
-                        : item,
-                    ),
+          {!!plan.length && (
+            <button
+              className="pm-primary"
+              disabled={unresolved === plan.length}
+              onClick={() => {
+                if (
+                  !unresolved ||
+                  confirm(
+                    t(
+                      '只执行已就绪项？待决定数量 ',
+                      'Run ready items only? Pending ',
+                    ) + unresolved,
                   )
-                }
-              >
-                <option value="">{t('待决定', 'Pending')}</option>
-                <option value="keep">{t('保留', 'Keep')}</option>
-                <option value="replace">
-                  {t('备份并替换', 'Backup and replace')}
-                </option>
-              </select>
-            )}
-          </div>
-        ))}
-        {!!plan.length && (
-          <button
-            disabled={unresolved === plan.length}
-            onClick={() => {
-              if (
-                !unresolved ||
-                confirm(
-                  t(
-                    '只执行已就绪项？待决定数量 ',
-                    'Run ready items only? Pending ',
-                  ) + unresolved,
                 )
-              )
-                void execute(() => submitInstall(plan));
-            }}
-          >
-            {unresolved
-              ? t('仅执行已就绪项', 'Run ready only')
-              : t('确认安装', 'Install')}
-          </button>
-        )}
-      </fieldset>
+                  void execute(() => submitInstall(plan));
+              }}
+            >
+              {unresolved
+                ? t('仅执行已就绪项', 'Run ready only')
+                : t('确认安装', 'Install')}
+            </button>
+          )}
+        </fieldset>
+      )}
       <InstallHistory disabled={busy} />
-      <style jsx>{`
-        .checks {
-          overflow-wrap: anywhere;
-          font-size: 13px;
-          line-height: 1.7;
-        }
-        section {
-          max-height: 280px;
-          overflow: auto;
-          margin: 12px 0;
-        }
-        details {
-          padding: 6px;
-          border-bottom: 1px solid #8883;
-        }
-        summary,
-        button {
-          cursor: pointer;
-        }
-        button,
-        select {
-          border: 1px solid #8886;
-          border-radius: 6px;
-          padding: 4px 9px;
-          margin: 4px;
-        }
-        button:hover {
-          background: #8882;
-        }
-        button:disabled {
-          opacity: 0.5;
-        }
-        label {
-          margin-right: 12px;
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-        }
-        h3 {
-          font-weight: 600;
-          margin-top: 18px;
-        }
-      `}</style>
     </div>
   );
 }

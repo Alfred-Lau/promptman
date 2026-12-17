@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "zh": [
+    ["一眼找到有问题的技能", "在 Agent 的「能力检查」中选择项目，筛出同名冲突和无法读取的文件，展开即可对比两个版本。"],
+    ["一次安装到多个工具", "搜索并勾选技能，预览 Claude Code 和 Codex 的安装路径。遇到冲突时，可以保留原版或先备份再替换。"],
+    ["中断后也能接着处理", "在安装记录中查看每个批次，核对中断项，单独重试失败项。恢复前可查看文件变化，恢复后可找到备份路径。"]
+  ],
+  "en": [
+    ["Find conflicting skills", "Choose a project in Capabilities, filter unreadable files and conflicts, then compare versions side by side."],
+    ["Install across agents", "Search for skills and preview their locations in Claude Code and Codex. Keep existing files or back them up before replacing them."],
+    ["Resume interrupted work", "Review each batch in install history, check interrupted items and retry failures individually. See file changes before restoring and locate backups afterwards."]
+  ]
+}

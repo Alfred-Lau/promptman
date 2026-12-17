@@ -15,6 +15,8 @@ type Attempt = {
   canRetry: boolean;
 };
 export const labels: Record<string, string> = {
+  new: '新增',
+  conflict: '存在冲突',
   untracked: '无基线',
   unknown: '待核对',
   changed: '与基线不同',
@@ -117,48 +119,47 @@ export default function InstallHistory({
     items.get(row.item)!.push(row);
   }
   return (
-    <div
-      style={{
-        maxHeight: 240,
-        overflow: 'auto',
-        overflowWrap: 'anywhere',
-        flexShrink: 0,
-      }}
-    >
-      <strong>
-        {t('安装记录 · 所有宿主', 'Install history · All hosts')} ({data.total})
-      </strong>
-      <button disabled={disabled || busy} onClick={() => void actionRefresh()}>
-        {t('刷新记录', 'Refresh history')}
-      </button>
-      {!!data.total && (
-        <>
-          <label>
-            <input
-              type="checkbox"
-              checked={issues}
-              onChange={() => setIssues(!issues)}
-            />
-            {t('仅看未完成', 'Unresolved only')}
-          </label>
-          <button
-            disabled={disabled || busy}
-            onClick={() => {
-              if (
-                confirm(
-                  t(
-                    '清除成功批次记录？备份文件保留。',
-                    'Clear successful batches? Backup files will remain.',
-                  ),
+    <div className="pm-history">
+      <div className="pm-bar">
+        <strong className="pm-grow">
+          {t('安装记录 · 所有宿主', 'Install history · All hosts')} (
+          {data.total})
+        </strong>
+        <button
+          disabled={disabled || busy}
+          onClick={() => void actionRefresh()}
+        >
+          {t('刷新记录', 'Refresh history')}
+        </button>
+        {!!data.total && (
+          <>
+            <label>
+              <input
+                type="checkbox"
+                checked={issues}
+                onChange={() => setIssues(!issues)}
+              />
+              {t('仅看未完成', 'Unresolved only')}
+            </label>
+            <button
+              disabled={disabled || busy}
+              onClick={() => {
+                if (
+                  confirm(
+                    t(
+                      '清除成功批次记录？备份文件保留。',
+                      'Clear successful batches? Backup files will remain.',
+                    ),
+                  )
                 )
-              )
-                void action('install:clear');
-            }}
-          >
-            {t('清除成功批次', 'Clear successful batches')}
-          </button>
-        </>
-      )}
+                  void action('install:clear');
+              }}
+            >
+              {t('清除成功批次', 'Clear successful batches')}
+            </button>
+          </>
+        )}
+      </div>
       {data.pages > 1 && (
         <nav>
           <button disabled={!page} onClick={() => setPage(page - 1)}>

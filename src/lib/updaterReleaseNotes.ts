@@ -1,21 +1,34 @@
-/**
- * 将 electron-updater 的 releaseNotes（string | ReleaseNoteInfo[]）规范为纯文本。
- */
-export function normalizeUpdaterReleaseNotes(notes: unknown): string | null {
-  if (notes == null || notes === "") return null;
-  if (typeof notes === "string") {
-    const t = notes.trim();
-    return t || null;
+import highlights from './highlights.json';
+
+export function normalizeUpdaterReleaseNotes(
+  notes: unknown,
+  version?: string,
+  locale = 'zh',
+): string | null {
+  if (version?.replace(/^v/, '') === highlights.version) {
+    return highlights[locale === 'zh' ? 'zh' : 'en']
+      .map(([title, body]) => title + ' — ' + body)
+      .join('\n\n');
   }
-  if (Array.isArray(notes)) {
-    const parts = notes.map((item) => {
-      if (item && typeof item === "object" && "note" in item) {
-        return String((item as { note?: string }).note ?? "");
-      }
-      return "";
-    });
-    const t = parts.filter(Boolean).join("\n").trim();
-    return t || null;
-  }
-  return null;
+  const raw = Array.isArray(notes)
+    ? notes
+        .map((item) => (typeof item?.note === 'string' ? item.note : ''))
+        .join('\n')
+    : notes;
+  if (typeof raw !== 'string') return null;
+  // GitHub may supply only a comparison link, either in Markdown or in the Atom HTML.
+  const text = raw
+    .replace(
+      /<a\b[^>]*href=["']https?:\/\/github\.com\/[^"']*["'][^>]*>[\s\S]*?<\/a>/gi,
+      '',
+    )
+    .replace(/\[[^\]]*\]\(https?:\/\/github\.com\/[^)]*\)/gi, '')
+    .replace(/https?:\/\/github\.com\/[^\s<]*/gi, '')
+    .replace(/\**full changelog\**\s*[:：]?\**/gi, '')
+    .trim();
+  return text
+    .replace(/<[^>]*>|https?:\/\/\S+|&nbsp;/gi, '')
+    .match(/[\p{L}\p{N}]/u)
+    ? text
+    : null;
 }

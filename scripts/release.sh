@@ -55,6 +55,7 @@ cd "$ROOT"
 
 # ---------- 1. 前置检查 ----------
 step "1/7 检查仓库状态"
+node scripts/release-notes.cjs "$VERSION" >/dev/null || die "请先更新 src/lib/highlights.json 中的版本号和中英文新功能说明"
 if [[ -n "$(git status --porcelain)" ]]; then die "主仓有未提交改动，先提交或 stash 再发版"; fi
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 if [[ "$BRANCH" != "main" ]]; then warn "主仓当前分支是 ${BRANCH}，不是 main"; fi
