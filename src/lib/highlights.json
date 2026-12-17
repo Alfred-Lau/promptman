@@ -1,13 +1,13 @@
 {
-  "version": "0.2.1",
+  "version": "0.2.2",
   "zh": [
-    ["一眼找到有问题的技能", "在 Agent 的「能力检查」中选择项目，筛出同名冲突和无法读取的文件，展开即可对比两个版本。"],
-    ["一次安装到多个工具", "搜索并勾选技能，预览 Claude Code 和 Codex 的安装路径。遇到冲突时，可以保留原版或先备份再替换。"],
-    ["中断后也能接着处理", "在安装记录中查看每个批次，核对中断项，单独重试失败项。恢复前可查看文件变化，恢复后可找到备份路径。"]
+    ["在 Agent 里直接用 PromptMan", "在 Agent 的 CLI 页签检测 Node.js 环境并安装 PromptMan Skill，新开一次 Agent 会话就能搜索本地提示词和技能。"],
+    ["写入权限 15 分钟自动收回", "命令行默认只读；需要新建或修改时在桌面端点一下授权，本机所有客户端共享这段临时写入窗口。"],
+    ["登录与设置修复", "恢复邮箱登录和页面滚动，调整 AI 设置与 Agent 诊断的展示，排查问题更顺手。"]
   ],
   "en": [
-    ["Find conflicting skills", "Choose a project in Capabilities, filter unreadable files and conflicts, then compare versions side by side."],
-    ["Install across agents", "Search for skills and preview their locations in Claude Code and Codex. Keep existing files or back them up before replacing them."],
-    ["Resume interrupted work", "Review each batch in install history, check interrupted items and retry failures individually. See file changes before restoring and locate backups afterwards."]
+    ["Use PromptMan inside your agent", "Check Node.js in the agent's CLI tab and install the PromptMan skill, then search local prompts and skills in a new agent session."],
+    ["Write access expires automatically", "The command line is read-only by default. Grant temporary write access from the desktop app; all local clients share the 15-minute window."],
+    ["Sign-in and settings fixes", "Email sign-in and scrolling are restored, and AI settings plus agent diagnostics are easier to review."]
   ]
 }
