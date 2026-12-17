@@ -1,14 +1,15 @@
+import { getApiBaseUrl } from "./prompthub/endpoint";
 import { setupEndpointIPC } from "./endpoints/ipc";
 import { ipcMain, BrowserWindow, dialog, app, shell, Notification } from "electron";
 import { mkdir, writeFile, rm, readFile, cp, readdir } from "fs/promises";
 import { existsSync } from "fs";
-import { join, basename } from "path";
+import { join, basename, dirname } from "path";
 import { registerAgentInstructionIPC } from "./agentInstruction";
 import { appendIPCApiLog } from "./appErrorLog";
 import { createInstallQueue } from './installQueue'
 import {getDB} from './sqlitedb'
 import {randomUUID} from 'crypto'
-import {compareSkills,inspectSkills,type Finding} from './inspection'
+import {compareSkills,inspectSkills,inspectionProblem,type Finding} from './inspection'
 import {computeMcpEntryChecksum} from './mcpDrift'
 import {generateExportFiles,toSkillSlug} from '../shared/skillExport'
 import { skillDirectoryFingerprint,activeSkillPaths,checkPath,createSkillBatchInstaller } from "./skillBatchInstall";
@@ -1406,6 +1407,17 @@ export function setupIPC(): void {
   let project:string|undefined
   let scan:AbortController|undefined
   let snapshot: {id:string, rows:Finding[]} | undefined
+  ipcMain.handle("inspection:reveal", (event, id: string, index: number) => {
+    trusted(event);
+    if (!snapshot || snapshot.id !== id || !Number.isInteger(index)) throw new Error("STALE");
+    const row = snapshot.rows[index];
+    if (!row) throw new Error("INVALID_ROW");
+    // Reveal a scanned item or its nearest existing parent, never launch a file.
+    let target = row.problemPath ?? row.path;
+    while (!existsSync(target) && dirname(target) !== target) target = dirname(target);
+    if (dirname(target) === target) throw new Error("MISSING");
+    shell.showItemInFolder(target);
+  });
   ipcMain.handle("inspection:compare", async (event, id:string, a:number, b:number)=>{
     trusted(event)
     if (!snapshot || snapshot.id!==id || !scan || !Number.isInteger(a) || !Number.isInteger(b)) throw new Error("STALE")
@@ -1516,8 +1528,8 @@ export function setupIPC(): void {
                     : "changed",
             });
           }
-        } catch {
-          rows.push({ scope: "MCP", name: "—", path, status: "unavailable" });
+        } catch (error) {
+          rows.push({ scope: "MCP", name: "—", path, status: "unavailable", ...inspectionProblem(error) });
         }
       }
       task.signal.throwIfAborted();
@@ -3121,6 +3133,8 @@ export function setupIPC(): void {
       };
     }
   });
+
+  ipcMain.handle("auth:email:service", () => getApiBaseUrl());
 
   // 邮箱登录
   ipcMain.handle("auth:email:login", async (_event, payload: { email: string; password: string }) => {

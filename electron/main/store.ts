@@ -1,3 +1,4 @@
+import { getApiBaseUrl } from './prompthub/endpoint'
 /**
  * 本地数据存储 - 使用 JSON 文件持久化用户数据和设置
  */
@@ -155,6 +156,7 @@ export interface InstalledSkillRecord {
 // ==================== PromptHub 云同步相关类型 ====================
 
 export interface PromptHubAuth {
+  baseUrl?: string
   token: string | null
   userId: string | null
   email: string | null
@@ -566,12 +568,16 @@ class Store {
 
   async getPromptHubAuth(): Promise<PromptHubAuth> {
     await this.init()
-    return this.data.promptHubAuth
+    const auth = this.data.promptHubAuth
+    if (auth.token && auth.baseUrl !== getApiBaseUrl()) {
+      return { token: null, userId: null, email: null, name: null }
+    }
+    return auth
   }
 
   async setPromptHubAuth(auth: PromptHubAuth): Promise<void> {
     await this.init()
-    this.data.promptHubAuth = auth
+    this.data.promptHubAuth = { ...auth, baseUrl: getApiBaseUrl() }
     await this.save()
   }
 

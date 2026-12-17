@@ -421,16 +421,18 @@ export default function Home() {
       setAuthError(null);
       if (typeof window !== "undefined" && window.electronAPI) {
         const result = await window.electronAPI.invoke("auth:email:login", payload);
-        if (result.success && result.data?.user) {
+        if (result?.success && result.data?.user) {
           setCurrentUser(result.data.user);
           setActiveTab("home");
           setViewMode("home");
           setPromptHubCloudLinked(true);
           // 登录成功后全量拉取云端数据
           triggerHubSync(true);
-        } else if (result.error) {
-          setAuthError(result.error);
+        } else {
+          setAuthError(result?.error || pv.authErrorEmailLogin);
         }
+      } else {
+        setAuthError(pv.authErrorEmailLogin);
       }
     } catch (err) {
       console.error("Email login error:", err);
@@ -1314,7 +1316,7 @@ export default function Home() {
         >
           {/* Home / Search View */}
           {activeTab === "home" && viewMode === "home" && (
-            <div className="home-view">
+            <div className="home-view app-no-drag" tabIndex={0}>
               <HomeOverview
                 onOpenAsset={(kind, id, edit) => {
                   setPromptsSearch('');
@@ -2184,6 +2186,11 @@ export default function Home() {
           box-sizing: border-box;
         }
 
+        .versions-view {
+          padding: 20px 24px 32px;
+          container-type: inline-size;
+        }
+
         .form-view--panel {
           padding: 2rem 2.5rem 3rem;
           box-sizing: border-box;
@@ -2647,7 +2654,7 @@ export default function Home() {
             min-height: 0;
             height: 100%;
             margin: 0;
-            overflow: hidden;
+            overflow: auto;
         }
 
         .generate-mask {

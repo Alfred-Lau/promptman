@@ -154,15 +154,14 @@ Or download from [GitHub Releases](https://github.com/Alfred-Lau/promptman-commu
 
 ## ☁️ Cloud sync (open-source build)
 
-- The open-source build ships **without the official cloud-sync backend** — until `PROMPTHUB_API_BASE_URL` points to a real service (by default it is only a placeholder), the sign-in/sync buttons are intentionally non-functional
+- Email sign-in and sync default to https://prompt.solokit.run. Sign in again after switching servers or upgrading from a version with unbound tokens.
 - All local features (create / search / versions / skill packages / market import) work **fully offline** with no backend
 - Developers who want sync can self-host a PromptHub-compatible backend and point the app at it:
 
   ```bash
-  PROMPTHUB_API_BASE_URL=https://your-prompt-hub.example.com pnpm dev
+  PROMPTHUB_API_BASE_URL=https://hub.example.org pnpm dev
   ```
 
-- The in-app website link (`prompt.solokit.run`) is kept as the project homepage only
 
 ---
 

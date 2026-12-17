@@ -245,3 +245,52 @@ test('inspection comparison checks both directory hashes and refuses links, MCP,
   ctrl.abort();
   await assert.rejects(compare(), { name: 'AbortError' });
 });
+
+test('inspection identifies the affected path and clears diagnostics on repair', async (t) => {
+  const { base } = await fixture(t);
+  const root = join(base, 'inspection');
+  const skill = join(root, 'demo');
+  const entry = join(skill, 'SKILL.md');
+  const scan = async () =>
+    (
+      await inspectSkills(
+        [{ path: root, scope: 'project' }],
+        new AbortController().signal,
+        async () => ({ status: 'baseline' }),
+      )
+    )[0];
+  assert.equal((await scan()).status, 'missing');
+  await mkdir(skill, { recursive: true });
+  const missing = await scan();
+  assert.equal(missing.reason, 'missingEntry');
+  assert.equal(missing.problemPath, entry);
+  await mkdir(entry);
+  assert.equal((await scan()).reason, 'invalidEntry');
+  await rm(entry, { recursive: true });
+  await writeFile(entry, 'demo');
+  const nested = join(skill, 'shared');
+  await symlink(entry, nested);
+  const problem = await scan();
+  assert.equal(problem.reason, 'link');
+  assert.equal(problem.problemPath, nested);
+  await unlink(nested);
+  const fixed = await scan();
+  assert.equal(fixed.status, 'untracked');
+  assert.equal(fixed.reason, undefined);
+  assert.equal(await readFile(entry, 'utf8'), 'demo');
+});
+
+test('inspection reports permissions and malformed config without sharing private errors', async () => {
+  const { inspectionProblem } = await import('../electron/main/inspection');
+  for (const [code, reason] of [
+    ['EACCES', 'permission'],
+    ['EPERM', 'permission'],
+    ['INVALID_JSON', 'invalidJson'],
+    ['EIO', 'unreadable'],
+  ]) {
+    assert.deepEqual(
+      inspectionProblem({ code, path: '/config', message: 'private' }),
+      { reason, problemPath: '/config' },
+    );
+  }
+});

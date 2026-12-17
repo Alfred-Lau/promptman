@@ -115,7 +115,7 @@ function readJsonServers(target: McpTargetInfo): { data: Record<string, unknown>
   try {
     data = JSON.parse(stripped) as Record<string, unknown>
   } catch (err) {
-    throw new Error(`配置文件不是合法 JSON，已中止写入：${target.absolutePath}（${(err as Error).message}）`)
+    throw Object.assign(new Error(`配置文件不是合法 JSON，已中止写入：${target.absolutePath}（${(err as Error).message}）`), {code:"INVALID_JSON"})
   }
   const servers = (data[target.key] as Record<string, unknown>) ?? {}
   return { data, servers }

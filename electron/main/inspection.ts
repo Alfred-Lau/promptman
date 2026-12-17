@@ -4,6 +4,19 @@ import { lstat, readdir, readFile } from 'fs/promises';
 import { checkPath, skillDirectoryFingerprint } from './skillBatchInstall';
 
 export interface Finding {
+  reason?:
+    | 'link'
+    | 'permission'
+    | 'missingEntry'
+    | 'invalidEntry'
+    | 'notDirectory'
+    | 'unsupported'
+    | 'invalidJson'
+    | 'scanLimit'
+    | 'packageLimit'
+    | 'gone'
+    | 'unreadable';
+  problemPath?: string;
   path: string;
   scope: string;
   name: string;
@@ -14,6 +27,29 @@ export interface Finding {
   aliases?: string[];
   files?: string[];
   differences?: string[];
+}
+// Send structured diagnostics only. Native errors can include private MCP configuration.
+export function inspectionProblem(
+  error: unknown,
+): Pick<Finding, 'reason' | 'problemPath'> {
+  const { code, path, message } = error as NodeJS.ErrnoException;
+  const reasons: Record<string, Finding['reason']> = {
+    SYMLINK: 'link',
+    ELOOP: 'link',
+    EACCES: 'permission',
+    EPERM: 'permission',
+    UNSUPPORTED_FILE: 'unsupported',
+    INVALID_JSON: 'invalidJson',
+    ENOTDIR: 'notDirectory',
+    ENOENT: 'gone',
+  };
+  return {
+    reason:
+      message === 'SIZE_LIMIT'
+        ? 'packageLimit'
+        : (reasons[code ?? ''] ?? 'unreadable'),
+    problemPath: path,
+  };
 }
 export async function inspectSkills(
   roots: { path: string; scope: string }[],
@@ -35,6 +71,7 @@ export async function inspectSkills(
     } catch (e) {
       rows.push({
         ...root,
+        ...inspectionProblem(e),
         name: '—',
         status:
           (e as NodeJS.ErrnoException).code === 'ENOENT'
@@ -67,6 +104,8 @@ export async function inspectSkills(
         try {
           await checkPath(path);
           const info = await lstat(path, { bigint: true });
+          if (!info.isDirectory())
+            throw Object.assign(new Error(), { code: 'ENOTDIR', path });
           const identity = info.ino === 0n ? path : info.dev + ':' + info.ino;
           const previous = visited.get(identity);
           if (previous) {
@@ -77,7 +116,13 @@ export async function inspectSkills(
           visited.set(identity, row);
           const entry = join(path, 'SKILL.md');
           const stat = await lstat(entry);
-          if (!stat.isFile()) throw new Error();
+          if (stat.isSymbolicLink())
+            throw Object.assign(new Error(), { code: 'SYMLINK', path: entry });
+          if (!stat.isFile()) {
+            row.reason = 'invalidEntry';
+            row.problemPath = entry;
+            throw new Error();
+          }
           const files = new Map<string, string>();
           const hash = await skillDirectoryFingerprint(path, signal, files);
           indexes.set(row, files);
@@ -95,8 +140,13 @@ export async function inspectSkills(
           }
         } catch (e) {
           signal.throwIfAborted();
-          row.status =
-            (e as Error).message === 'SIZE_LIMIT' ? 'limit' : 'unavailable';
+          if (!row.reason) Object.assign(row, inspectionProblem(e));
+          if (
+            row.reason === 'gone' &&
+            row.problemPath === join(path, 'SKILL.md')
+          )
+            row.reason = 'missingEntry';
+          row.status = row.reason === 'packageLimit' ? 'limit' : 'unavailable';
         }
         found[index] = row;
       }
@@ -104,7 +154,7 @@ export async function inspectSkills(
     await Promise.all(Array.from({ length: 4 }, worker));
     rows.push(...found.filter(Boolean));
     if (cursor < visible.length) {
-      rows.push({ ...root, name: '…', status: 'limit' });
+      rows.push({ ...root, name: '…', status: 'limit', reason: 'scanLimit' });
       break;
     }
   }

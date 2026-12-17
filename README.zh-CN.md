@@ -154,15 +154,14 @@ Prompt 越攒越多之后，真正的问题不是「存不下」，而是**找�
 
 ## ☁️ 云同步（开源版说明）
 
-- 开源版**不内置官方云同步后端** —— `PROMPTHUB_API_BASE_URL` 默认仅为占位值、未指向任何官方服务时，登录 / 同步按钮不可用属正常现象
+- 邮箱登录和云同步默认连接 https://prompt.solokit.run 。切换服务或从未记录服务地址的旧版本升级后，需重新登录。
 - 本地核心功能（创建 / 搜索 / 版本 / 技能包 / 市场导入）**完全离线可用**，不依赖任何后端
 - 需要云同步的开发者可自部署 PromptHub 兼容后端，通过环境变量接入：
 
   ```bash
-  PROMPTHUB_API_BASE_URL=https://your-prompt-hub.example.com pnpm dev
+  PROMPTHUB_API_BASE_URL=https://hub.example.org pnpm dev
   ```
 
-- 应用内官网入口（`prompt.solokit.run`）仅作为项目主页链接保留
 
 ---
 

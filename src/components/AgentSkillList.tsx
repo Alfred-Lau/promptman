@@ -406,7 +406,7 @@ export default function AgentSkillList({
         </div>
       ) : variant === 'sidebar' ? (
         <div
-          className="sidebar-list"
+          className="sidebar-list asset-list"
           ref={listRef}
           tabIndex={0}
           onKeyDown={handleListKeyDown}
@@ -1119,7 +1119,7 @@ export default function AgentSkillList({
           padding: 10px 12px;
           margin-bottom: 2px;
           cursor: pointer;
-          transition: all var(--transition-fast);
+          transition: background-color var(--transition-fast);
           display: flex;
           flex-direction: column;
           gap: 4px;
@@ -1129,27 +1129,6 @@ export default function AgentSkillList({
           box-sizing: border-box;
           border-radius: var(--radius-md);
           border: 1px solid transparent;
-        }
-
-        .sidebar-item:hover {
-          background: var(--bg-item-hover);
-          border-color: var(--border-color);
-        }
-
-        .sidebar-item.selected {
-          background: rgba(99, 102, 241, 0.12);
-          border-color: var(--accent-color);
-          box-shadow: 0 0 0 1px var(--accent-color);
-        }
-
-        .sidebar-item.keyboard-focused {
-          background: var(--bg-item-hover);
-          border-color: rgba(99, 102, 241, 0.3);
-          outline: none;
-        }
-
-        .sidebar-item.keyboard-focused .item-title {
-          color: var(--accent-color);
         }
 
         .sidebar-list:focus {
@@ -1174,10 +1153,6 @@ export default function AgentSkillList({
           flex: 1;
           min-width: 0;
           letter-spacing: -0.01em;
-        }
-
-        .sidebar-item.selected .item-title {
-          color: var(--accent-color);
         }
 
         .category-tag {

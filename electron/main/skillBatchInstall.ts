@@ -24,7 +24,7 @@ export async function checkPath(path: string): Promise<void> {
   if (dirname(path) !== path) await checkPath(dirname(path));
   try {
     if ((await lstat(path)).isSymbolicLink())
-      throw new Error('路径包含符号链接，需人工确认');
+      throw Object.assign(new Error('路径包含符号链接，需人工确认'), {code:'SYMLINK',path});
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
   }
@@ -63,7 +63,7 @@ export async function skillDirectoryFingerprint(
     if (++entries > 5000 || bytes > 128 * 1024 * 1024)
       throw new Error('SIZE_LIMIT');
     if (stat.isSymbolicLink())
-      throw new Error('目录内含符号链接，需人工处理');
+      throw Object.assign(new Error('目录内含符号链接，需人工处理'), {code:'SYMLINK',path});
     if (stat.isDirectory()) {
       hash.update(JSON.stringify(['directory', relative]));
       for (const name of (await readdir(path)).sort()) {
@@ -75,7 +75,7 @@ export async function skillDirectoryFingerprint(
       const content = await readFile(path);
       hash.update(content);
       files?.set(relative, createHash('sha256').update(content).digest('hex'));
-    } else throw new Error('存在不支持的文件类型');
+    } else throw Object.assign(new Error('存在不支持的文件类型'), {code:'UNSUPPORTED_FILE',path});
   }
   await walk(dir, '');
   return hash.digest('hex');

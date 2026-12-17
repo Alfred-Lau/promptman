@@ -24,29 +24,8 @@ import type {
 
 import { appendIPCApiLog } from '../appErrorLog'
 
-export { }
+import { getApiBaseUrl } from './endpoint'
 export type * from './types'
-
-/**
- * PromptHub 云同步 API 地址（开源版默认占位符）。
- *
- * 云同步是可选能力：本地核心功能（创建/搜索/版本管理）完全离线可用，
- * 只有登录/云同步才需要后端服务。开源贡献者与下游用户请自行部署或
- * 对接自己的 PromptHub 兼容后端，然后通过环境变量覆盖：
- *
- *   PROMPTHUB_API_BASE_URL=https://your-prompt-hub.example.com
- *
- * 不要依赖本占位符地址 —— 它不指向任何真实服务。
- */
-const PRODUCTION_API_BASE = 'https://your-prompt-hub.example.com'
-
-function getApiBaseUrl(): string {
-  const fromEnv = process.env.PROMPTHUB_API_BASE_URL?.trim()
-  if (fromEnv) return fromEnv.replace(/\/$/, '')
-  // 开源版：未配置环境变量时不指向任何真实后端；本地调试可通过
-  // PROMPTHUB_API_BASE_URL=http://localhost:3000 覆盖
-  return PRODUCTION_API_BASE
-}
 
 /** 兼容服务端返回 token / apiToken、扁平字段或嵌套 user */
 function parsePromptHubTokenPayload(body: Record<string, unknown>): PromptHubTokenResponse {
@@ -86,7 +65,7 @@ async function request<T>(
     'Content-Type': 'application/json',
     // 服务端有同源检查（sec-fetch-site / Referer），Electron 主进程 fetch 不会自动携带
     // 需要手动注入 Origin 和 Referer，否则登录/注册返回 401
-    'Origin': base,
+    'Origin': new URL(base).origin,
     'Referer': `${base}/login`,
     ...(fetchOptions.headers as Record<string, string> | undefined),
   }
@@ -97,6 +76,7 @@ async function request<T>(
   try {
     const res = await fetch(`${base}${path}`, {
       ...fetchOptions,
+      redirect: 'error',
       headers,
     })
 
@@ -120,7 +100,8 @@ async function request<T>(
     appendIPCApiLog(
       `[PromptHub] ${path} 网络或请求异常: ${e instanceof Error ? e.message : String(e)}`,
     )
-    throw e
+    const reason = e instanceof Error && e.name === 'TimeoutError' ? '连接超时' : '连接失败'
+    throw new PromptHubAPIError(`${new URL(base).host} ${reason}，请检查网络、代理和服务地址后重试`, 0)
   }
 }
 
@@ -173,6 +154,7 @@ export async function login(
   password: string
 ): Promise<PromptHubLoginResponse> {
   return request<PromptHubLoginResponse>('/api/auth/login', {
+    signal: AbortSignal.timeout(15000),
     method: 'POST',
     body: JSON.stringify({ email, password }),
   })

@@ -36,17 +36,23 @@ export default function AuthLoginPage({
   onBack,
   onClearError,
 }: AuthLoginPageProps) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const lp = t.loginPage;
   const [mode, setMode] = useState<"login" | "register">("login");
+  const [service, setService] = useState("");
+  const [oauthAttempt, setOauthAttempt] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
+    window.electronAPI?.invoke("auth:email:service")
+      .then(url => { if (typeof url === "string") setService(url); })
+      .catch(() => setService(""));
   }, []);
 
   const isRegister = mode === "register";
   const handleModeChange = (m: "login" | "register") => {
+    setOauthAttempt(false);
     setMode(m);
     onClearError?.();
   };
@@ -155,6 +161,7 @@ export default function AuthLoginPage({
             <p className="panel-lead">
               {isRegister ? lp.registerSubtitle : lp.signInLead}
             </p>
+            {service && <p className="service-url">{locale === "zh" ? "邮箱登录后同步至 " : "Email sign-in syncs with "}{service}</p>}
             {onBack && (
               <button type="button" className="skip-local" onClick={onBack}>
                 {lp.backBtn} · {lp.badgeLocal}
@@ -190,7 +197,7 @@ export default function AuthLoginPage({
             <div className="err-banner">
               <AlertCircle size={14} />
               <span>{error}</span>
-              {onOpenSettings && (
+              {oauthAttempt && onOpenSettings && (
                 <button
                   type="button"
                   className="err-cfg"
@@ -208,7 +215,7 @@ export default function AuthLoginPage({
             mode={mode}
             showForgotPassword={!isRegister}
             onForgotPassword={onOpenSettings}
-            onSubmit={onEmailLogin}
+            onSubmit={payload => { setOauthAttempt(false); return onEmailLogin(payload); }}
             onRegister={onEmailRegister}
             onSendCode={onSendCode}
           />
@@ -220,7 +227,7 @@ export default function AuthLoginPage({
               </div>
               <SocialLoginButtons
                 loadingProvider={loadingProvider}
-                onOAuthLogin={onOAuthLogin}
+                onOAuthLogin={provider => { setOauthAttempt(true); return onOAuthLogin(provider); }}
               />
             </>
           )}
@@ -517,6 +524,12 @@ export default function AuthLoginPage({
             opacity: 1;
             transform: none;
           }
+        }
+        .service-url {
+          margin-top: 6px;
+          font-size: 12px;
+          overflow-wrap: anywhere;
+          color: var(--text-secondary);
         }
         .panel-head {
           margin-bottom: 0.2rem;

@@ -497,7 +497,7 @@ export default function Market({ onImportSuccess, section = 'overview', focusId 
             : t.tabs.agents
 
   return (
-    <div className="market-container">
+    <div className="market-container app-no-drag">
       {/* Header */}
       <div className="market-header">
         <div className="header-content">
@@ -674,7 +674,7 @@ export default function Market({ onImportSuccess, section = 'overview', focusId 
       )}
 
       {/* Content */}
-      <div className="market-content">
+      <div className="market-content app-no-drag" tabIndex={0}>
         {/* Online Error */}
         {dataSource === 'online' && onlineError && (
           <div className="online-error">
@@ -966,6 +966,7 @@ export default function Market({ onImportSuccess, section = 'overview', focusId 
 
       <style jsx>{`
         .market-container {
+          min-height: 0;
           height: 100%;
           display: flex;
           flex-direction: column;
@@ -1090,7 +1091,7 @@ export default function Market({ onImportSuccess, section = 'overview', focusId 
           box-shadow: 0 0 0 3px var(--input-focus-shadow, rgba(99, 102, 241, 0.15));
         }
 
-        .market-topbar-search-icon {
+        :global(.market-topbar-search-icon) {
           position: absolute;
           left: 12px;
           top: 50%;
@@ -1452,6 +1453,7 @@ export default function Market({ onImportSuccess, section = 'overview', focusId 
 
         /* Content */
         .market-content {
+          min-height: 0;
           flex: 1;
           overflow-y: auto;
           padding: 2rem 2.5rem;

@@ -716,3 +716,30 @@ a {
 .update-available-toast__notes-body {
   margin-top: 6px;
 }
+
+/* Sidebar selection stays visible independently of pointer and keyboard focus. */
+.asset-list .sidebar-item {
+  position: relative;
+}
+.asset-list .sidebar-item:hover {
+  background-color: var(--bg-item-hover);
+}
+.asset-list .sidebar-item:is(.selected, .active) {
+  background-color: color-mix(in srgb, var(--accent-color) 11%, transparent);
+}
+.asset-list .sidebar-item:is(.selected, .active)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 22px;
+  border-radius: 3px;
+  background: var(--accent-color);
+  pointer-events: none;
+}
+.asset-list:focus-visible .sidebar-item.keyboard-focused {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}

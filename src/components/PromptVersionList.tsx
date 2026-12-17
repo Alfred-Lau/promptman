@@ -392,6 +392,23 @@ export default function PromptVersionList({ promptId, onSelectVersion, onCreateV
           animation: fadeIn 0.25s ease;
         }
 
+        .version-list-header, .header-left, .header-actions {
+          flex-wrap: wrap;
+        }
+        .versions-table {
+          --columns: ${compareMode ? '32px ' : ''}84px minmax(0, 1fr) 72px 80px 100px;
+        }
+        @container (max-width: 580px) {
+          .version-list .versions-table {
+            --columns: ${compareMode ? '24px ' : ''}70px minmax(0, 1fr) 88px;
+          }
+          .table-header .col-time, .table-header .col-delta { display: none; }
+          .version-row .col-time {grid-area:2 / -2; text-align:right}
+          .version-row .col-delta {grid-area:2 / -3}
+          .version-row .col-actions {grid-area:1 / -2}
+          .versions-table .version-row {row-gap:6px}
+          .version-list .version-list-header { gap: 10px; }
+        }
         /* ===== 头部 ===== */
         .version-list-header {
           display: flex;
@@ -594,9 +611,9 @@ export default function PromptVersionList({ promptId, onSelectVersion, onCreateV
         }
         .table-header {
           display: grid;
-          grid-template-columns: ${compareMode ? '36px ' : ''}60px 1fr 72px 80px 100px;
+          grid-template-columns: var(--columns);
           gap: 0;
-          padding: 8px 12px;
+          padding: 10px 16px;
           background: var(--bg-glass);
           border-bottom: 1px solid var(--border-color);
           font-size: 0.7rem;
@@ -618,9 +635,9 @@ export default function PromptVersionList({ promptId, onSelectVersion, onCreateV
         }
         .version-row {
           display: grid;
-          grid-template-columns: ${compareMode ? '36px ' : ''}60px 1fr 72px 80px 100px;
+          grid-template-columns: var(--columns);
           gap: 0;
-          padding: 10px 12px;
+          padding: 13px 16px;
           cursor: pointer;
           transition: background var(--transition-fast);
           align-items: center;
@@ -630,8 +647,7 @@ export default function PromptVersionList({ promptId, onSelectVersion, onCreateV
           background: var(--bg-item-hover);
         }
         .version-row.current {
-          border-left: 3px solid var(--accent-color);
-          padding-left: 9px;
+          background: color-mix(in srgb, var(--accent-color) 6%, transparent);
         }
         .version-row.compare-selected {
           background: rgba(99, 102, 241, 0.06);

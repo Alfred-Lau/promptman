@@ -255,7 +255,7 @@ export default function TeamList({
 
         {/* List */}
         <div
-          className="sidebar-items"
+          className="sidebar-items asset-list"
           ref={listRef}
           tabIndex={0}
           onKeyDown={handleListKeyDown}
@@ -444,27 +444,8 @@ export default function TeamList({
             margin-bottom: 2px;
             border-radius: var(--radius-md);
             cursor: pointer;
-            transition: all var(--transition-fast);
+            transition: background-color var(--transition-fast);
             position: relative;
-          }
-
-          .sidebar-item:hover {
-            background: var(--bg-item-hover);
-          }
-
-          .sidebar-item.active {
-            background: rgba(99, 102, 241, 0.08);
-            border-left: 2px solid var(--accent-color);
-          }
-
-          .sidebar-item.keyboard-focused {
-            background: var(--bg-item-hover, rgba(255,255,255,0.05));
-            border-left: 2px solid rgba(99, 102, 241, 0.6);
-            outline: none;
-          }
-
-          .sidebar-item.keyboard-focused .item-title {
-            color: var(--accent-color);
           }
 
           .sidebar-items:focus {

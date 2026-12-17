@@ -22,6 +22,7 @@ import type {
 } from '../../electron/shared/skillInstall';
 import { useLocale } from '@/lib/i18n';
 
+import { diagnosis, InspectionHelp } from './InspectionHelp';
 import InstallHistory, { labels } from './InstallHistory';
 export async function submitInstall(
   items: SkillInstallRequest[],
@@ -330,6 +331,7 @@ export default function CapabilityPanel({
           )}
           <section>
             {visible.slice(page * 50, page * 50 + 50).map((r, i) => {
+              const tip = diagnosis(r, zh);
               const key = JSON.stringify([
                 agent,
                 project,
@@ -346,7 +348,9 @@ export default function CapabilityPanel({
                     ) : (
                       <FileCode2 size={16} />
                     )}
-                    <strong title={r.name}>{r.name}</strong>
+                    <strong title={r.path}>
+                      {r.name === '—' || r.name === '…' ? r.path : r.name}
+                    </strong>
                     {marks[key] && <span className="verified">✓</span>}
                     <span className="scope">
                       {[r.scope, ...(r.aliases ?? [])].map(label).join(' / ')}
@@ -361,8 +365,11 @@ export default function CapabilityPanel({
                             : '')
                       }
                     >
-                      {label(
-                        r.comparison === 'different' ? 'different' : r.status,
+                      {tip ? tip[0] : label(r.status)}
+                      {tip && (
+                        <span className="pm-hint">
+                          {t('查看建议', 'How to fix')}
+                        </span>
                       )}
                     </span>
                   </summary>
@@ -372,10 +379,24 @@ export default function CapabilityPanel({
                         {label(r.status)} · {label(r.comparison)}
                       </p>
                     )}
-                    <p>{r.path}</p>
-                    <small>
-                      {r.version || t('未声明版本', 'Unversioned')} {r.hash}
-                    </small>
+                    {tip ? (
+                      <InspectionHelp
+                        tip={tip}
+                        path={r.problemPath ?? r.path}
+                        zh={zh}
+                        checking={checking}
+                        retry={() => void scan()}
+                        scanId={scanId}
+                        index={rows.indexOf(r)}
+                      />
+                    ) : (
+                      <p>{r.path}</p>
+                    )}
+                    {(r.hash || r.version) && (
+                      <small>
+                        {r.version || t('未声明版本', 'Unversioned')} {r.hash}
+                      </small>
+                    )}
                     <p>{r.files?.join(' · ')}</p>
                     {r.differences?.length ? (
                       <div>
