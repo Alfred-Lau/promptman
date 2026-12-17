@@ -280,6 +280,17 @@ async function handleDeletePromptGroup(promptId: string): Promise<{ success: tru
 
 // --- Agent Skills ---
 
+/** 扩展把技能标题读作 title，库里字段叫 name；补一个 title 别名，兼容新旧扩展。 */
+function withSkillTitle(meta: Record<string, unknown>): Record<string, unknown> {
+  const title =
+    typeof meta.title === 'string' && meta.title
+      ? meta.title
+      : typeof meta.name === 'string'
+        ? meta.name
+        : ''
+  return { ...meta, title }
+}
+
 async function handleGetSkillsCurrent(query: Record<string, string>): Promise<
   { success: true; data: unknown } | { success: false; error: string }
 > {
@@ -287,7 +298,9 @@ async function handleGetSkillsCurrent(query: Record<string, string>): Promise<
     const result = await getCurrentAgentSkills()
     const limit = Math.min(Number(query.limit) || 100, 500)
     const ids = result.ids.slice(0, limit)
-    const metadatas = result.metadatas.slice(0, limit)
+    const metadatas = result.metadatas
+      .slice(0, limit)
+      .map((m) => withSkillTitle(m as Record<string, unknown>))
     return { success: true, data: { ids, metadatas } }
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : '未知错误' }
@@ -309,7 +322,9 @@ async function handleGetSkillsSearch(query: Record<string, string>): Promise<
       include: ['documents', 'metadatas', 'distances'],
     })
     const ids = result.ids && result.ids[0] ? result.ids[0] : []
-    const metadatas = result.metadatas && result.metadatas[0] ? result.metadatas[0] : []
+    const metadatas = (result.metadatas && result.metadatas[0] ? result.metadatas[0] : []).map(
+      (m) => withSkillTitle(m as Record<string, unknown>),
+    )
     const distances = result.distances && result.distances[0] ? result.distances[0] : []
     return { success: true, data: { ids, metadatas, distances } }
   } catch (e) {
@@ -323,7 +338,7 @@ async function handleGetSkillById(id: string): Promise<
   try {
     const skill = await getAgentSkill(id)
     if (!skill) return { success: false, error: '技能不存在' }
-    return { success: true, data: skill }
+    return { success: true, data: withSkillTitle(skill as unknown as Record<string, unknown>) as unknown as AgentSkillMetadata }
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : '未知错误' }
   }
