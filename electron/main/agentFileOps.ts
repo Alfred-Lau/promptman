@@ -13,6 +13,7 @@ import { existsSync } from "fs";
 import { createHash } from "crypto";
 import { join, dirname, basename } from "path";
 import { homedir } from "os";
+import { checkPath, skillDirectoryFingerprint } from "./skillBatchInstall";
 import { getDB } from "./sqlitedb";
 import { INSTALLABLE_AGENT_DEFINITIONS, listInstallableAgents } from "./agentInstallPaths";
 
@@ -294,10 +295,10 @@ export function recordDistribution(input: DistributionRecordInput): void {
   const existing = db
     .prepare(
       `SELECT id FROM agent_distribution
-        WHERE agent_id = ? AND folder_name = ? AND tool_type = ? AND status <> 'removed'
+        WHERE agent_id = ? AND folder_name = ? AND tool_type = ? AND target_scope = ? AND skill_dir = ? AND status <> 'removed'
         ORDER BY updated_at DESC LIMIT 1`,
     )
-    .get(input.agentId, input.folderName, toolType) as { id: string } | undefined
+    .get(input.agentId, input.folderName, toolType, targetScope, input.skillDir) as { id: string } | undefined
 
   if (existing) {
     db.prepare(
@@ -530,10 +531,10 @@ export async function reconcileDistributions(): Promise<ReconcileDistributionRes
         .prepare(
           `SELECT id FROM agent_distribution
             WHERE agent_id = ? AND folder_name = ? AND status <> 'removed'
-              AND (tool_type IS NULL OR tool_type <> 'mcp')
+              AND target_scope='global' AND skill_dir=? AND (tool_type IS NULL OR tool_type <> 'mcp')
             LIMIT 1`,
         )
-        .get(agent.id, name) as { id: string } | undefined
+        .get(agent.id, name, dir) as { id: string } | undefined
       if (tracked) {
         alreadyTracked += 1
         continue
@@ -645,10 +646,10 @@ export async function verifyDistributionChecksums(): Promise<VerifyDistributionR
   const db = getDB()
   const rows = db
     .prepare(
-      `SELECT id, agent_id AS agentId, folder_name AS folderName, skill_dir AS skillDir, checksum
+      `SELECT id, agent_id AS agentId, folder_name AS folderName, skill_dir AS skillDir, checksum, baseline_content AS baselineContent
          FROM agent_distribution
         WHERE status <> 'removed'
-          AND (tool_type IS NULL OR tool_type <> 'mcp')`,
+          AND target_scope='global' AND (tool_type IS NULL OR tool_type <> 'mcp')`,
     )
     .all() as Array<{
     id: string
@@ -656,6 +657,7 @@ export async function verifyDistributionChecksums(): Promise<VerifyDistributionR
     folderName: string
     skillDir: string
     checksum: string
+    baselineContent: string
   }>
 
   const now = new Date().toISOString()
@@ -670,7 +672,17 @@ export async function verifyDistributionChecksums(): Promise<VerifyDistributionR
   const details: VerifyDistributionDetail[] = []
 
   for (const row of rows) {
-    if (!existsSync(row.skillDir)) {
+    const full = row.baselineContent?.startsWith('dir-sha256-v1:')
+    const expected = full ? row.baselineContent.slice('dir-sha256-v1:'.length) : row.checksum
+    let actual: string | null
+    try {
+      await checkPath(row.skillDir)
+      actual = await skillDirectoryFingerprint(row.skillDir)
+      if (actual && !full) actual = await computeDirChecksum(row.skillDir)
+    } catch {
+      actual = ""
+    }
+    if (actual === null) {
       missing += 1
       update.run("missing", now, row.id)
       details.push({
@@ -678,27 +690,20 @@ export async function verifyDistributionChecksums(): Promise<VerifyDistributionR
         agentId: row.agentId,
         folderName: row.folderName,
         skillDir: row.skillDir,
-        expected: row.checksum || "",
+        expected: expected || "",
         actual: "",
         state: "missing",
       })
       continue
     }
 
-    let actual = ""
-    try {
-      actual = await computeDirChecksum(row.skillDir)
-    } catch {
-      actual = ""
-    }
-
-    if (!row.checksum) {
+    if (!expected || !actual) {
       unbaselined += 1
-      update.run("clean", now, row.id)
+      update.run("", now, row.id)
       continue
     }
 
-    if (actual && actual !== row.checksum) {
+    if (actual !== expected) {
       drifted += 1
       update.run("drifted", now, row.id)
       details.push({
@@ -706,7 +711,7 @@ export async function verifyDistributionChecksums(): Promise<VerifyDistributionR
         agentId: row.agentId,
         folderName: row.folderName,
         skillDir: row.skillDir,
-        expected: row.checksum,
+        expected: expected,
         actual,
         state: "drifted",
       })

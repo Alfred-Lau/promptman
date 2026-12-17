@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Copy, FolderOpen, ShieldCheck, PencilLine, Activity, Coins, PlugZap, Grid3x3, Plug } from "lucide-react";
+import CapabilityPanel from "./CapabilityPanel";
 import AgentIcon, { agentIconColorClass, isKnownAgentIcon } from "@/components/AgentIcon";
 import { useLocale } from "@/lib/i18n";
 import { agentSkillAPI, agentFileAPI, ruleFileAPI, gatewayUsageAPI, type InstallableAgentInfo, type ConfigFileContentResult, type RuleFileInfo, type ConfigBackup, type GatewayUsageSummary, type GatewayAgentStatus } from "@/lib/seekdb/api";
@@ -11,7 +12,7 @@ import { formatUsd } from "@/lib/usd";
 
 type IndexedSkill = AgentSkillMetadata & { id: string };
 
-export type AgentDetailTab = "overview" | "skills" | "rules" | "config" | "gateway";
+export type AgentDetailTab = "check" | "overview" | "skills" | "rules" | "config" | "gateway";
 
 function normalizePath(value: string): string {
   return value.replace(/\\/g, "/").replace(/\/$/, "");
@@ -286,7 +287,7 @@ function gwLevelLabel(copy: { gwConnectable: string; gwExperimental: string; gwU
 export function AgentDetail({
   agent,
   skills,
-  tab,
+  tab: requestedTab,
   onTab,
   onOpenSkill,
   onInstalled,
@@ -298,7 +299,8 @@ export function AgentDetail({
   onOpenSkill: (skillId: string) => void;
   onInstalled: () => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
+  const tab = requestedTab === "check" && !["claude", "codex"].includes(agent?.id ?? "") ? "overview" : requestedTab;
   const copy = t.localAgents;
   const [copied, setCopied] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -636,7 +638,7 @@ export function AgentDetail({
         </div>
       </header>
       <div className="agent-tabs" role="tablist">
-        {(["overview", "skills", "rules", "config", "gateway"] as const).map((item) => (
+        {(["overview", "check","skills", "rules", "config", "gateway"] as const).filter(i=>i!=="check"||["claude","codex"].includes(agent.id)).map((item) => (
           <button
             key={item}
             type="button"
@@ -645,7 +647,7 @@ export function AgentDetail({
             className={tab === item ? "active" : ""}
             onClick={() => onTab(item)}
           >
-            {item === "overview" ? copy.overview
+            {item==="check"?(locale==="zh"?"能力检查":"Capabilities"):item === "overview" ? copy.overview
               : item === "skills" ? copy.skills
               : item === "rules" ? copy.rules
               : item === "config" ? copy.config
@@ -656,6 +658,7 @@ export function AgentDetail({
       <div className="agent-detail-body">
         {actionError && <p className="agent-error">{actionError}</p>}
 
+        {tab==="check"&&<CapabilityPanel key={agent.id} agent={agent.id} skills={skills}/>}
         {tab === "overview" && (
           <div className="agent-panel agent-overview">
             <div className={`ov-status ${agent.installed ? "is-ok" : "is-off"}`}>

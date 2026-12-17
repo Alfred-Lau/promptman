@@ -1,5 +1,6 @@
 "use client";
 
+import InstallHistory from "./InstallHistory";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Loader2, RefreshCw, RotateCcw, Search, ShieldCheck } from "lucide-react";
 import {
@@ -144,11 +145,10 @@ export function DistributionMatrix({
     try {
       const outcome = await agentSkillAPI.rollbackDistribution(pendingRollback.id);
       setNote(
-        outcome.ok
-          ? `${outcome.name} · ${outcome.agentId}：${outcome.message}${
-              outcome.backupPath ? "（原状态已备份）" : ""
-            }`
-          : `还原失败 · ${outcome.message}`,
+        (outcome.ok
+          ? `${outcome.name} · ${outcome.agentId}：${outcome.message}`
+          : `还原失败 · ${outcome.message}`) +
+          (outcome.backupPath ? ` · 备份路径 ${outcome.backupPath}` : ""),
       );
       setPendingRollback(null);
       await load();
@@ -271,6 +271,7 @@ export function DistributionMatrix({
         </div>
       </header>
 
+      <InstallHistory />
       <div className="matrix-stats">
         <div className="matrix-stat">
           <span>技能</span>
@@ -589,6 +590,7 @@ export function DistributionMatrix({
           color: var(--danger-color);
         }
         .matrix-note {
+          overflow-wrap: anywhere;
           margin: 0;
           font-size: 12px;
           color: var(--text-tertiary);

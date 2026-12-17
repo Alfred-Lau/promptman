@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Check, X, LoaderCircle, AlertCircle, FolderOpen } from 'lucide-react';
+import {submitInstall} from "./CapabilityPanel";
 import AgentIcon from './AgentIcon';
 import { useLocale } from '@/lib/i18n';
 import { agentSkillAPI, type InstallableAgentInfo } from '@/lib/seekdb/api';
@@ -30,7 +31,7 @@ export default function SkillInstallDialog({ skillName, source, sourceError, exp
   const [results, setResults] = useState<Record<string, SkillInstallResult>>({});
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
+
   const [error, setError] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
   const busy = running || exporting;
@@ -99,26 +100,18 @@ export default function SkillInstallDialog({ skillName, source, sourceError, exp
     busyRef.current = true;
     setRunning(true);
     setError(null);
-    let anyWritten = false;
     try {
       const batch = retry ? targets.filter((target) => results[target.agentId]?.status === 'error') : targets;
-      for (const target of batch) {
-        setActiveId(target.agentId);
-        let result: SkillInstallResult;
-        try {
-          result = await agentSkillAPI.applyBatchTarget({ source, sourceFingerprint: preview.sourceFingerprint, target, decision: decisions[target.agentId] });
-        } catch (err) {
-          result = { agentId: target.agentId, skillDir: target.skillDir, status: 'error', error: err instanceof Error ? err.message : String(err) };
-        }
-        anyWritten ||= result.status === 'installed' || result.status === 'updated';
-        setResults((current) => ({ ...current, [target.agentId]: result }));
+      const outcomes = await submitInstall(batch.map(target=>({source,sourceFingerprint:preview.sourceFingerprint,target,decision:decisions[target.agentId]})));
+      for (const result of outcomes) {
+        setResults((current) => ({ ...current, [result.agentId]: result }));
       }
       setFinished(true);
-    } finally {
-      setActiveId(null);
+    } catch(e){setError(String(e))} finally {
+
       setRunning(false);
       busyRef.current = false;
-      if (anyWritten) window.dispatchEvent(new Event('promptman:distributions-changed'));
+      window.dispatchEvent(new Event('promptman:distributions-changed'));
     }
   }
 
@@ -136,7 +129,7 @@ export default function SkillInstallDialog({ skillName, source, sourceError, exp
   function row(agent: InstallableAgentInfo) {
     const target = preview?.targets.find((item) => item.agentId === agent.id);
     const result = results[agent.id];
-    const active = activeId === agent.id;
+    const active = running && selected.has(agent.id) && (!result || result.status === 'error');
     const warning = result?.status === 'error' || (!result && (target?.state === 'conflict' || target?.state === 'error'));
     return <li key={agent.id} className={`${styles.row} ${selected.has(agent.id) ? styles.selected : ''}`}>
       <label className={styles.choice}>
@@ -191,7 +184,7 @@ export default function SkillInstallDialog({ skillName, source, sourceError, exp
         </>}
       </div>
       <footer className={styles.footer}>
-        <p role="status" aria-live="polite">{running ? text(`正在安装：${agents.find((agent) => agent.id === activeId)?.name ?? ''}`, `Installing: ${agents.find((agent) => agent.id === activeId)?.name ?? ''}`) : finished
+        <p role="status" aria-live="polite">{running ? text('主进程正在处理所选目标，可在能力检查中查看进度。', 'Processing targets. See Capabilities for progress.') : finished
           ? text(`处理完成：${Object.values(results).filter((r) => ['installed', 'updated'].includes(r.status)).length} 项写入，${Object.values(results).filter((r) => ['same', 'kept'].includes(r.status)).length} 项跳过，${failures.length} 项失败`, `Finished: ${Object.values(results).filter((r) => ['installed', 'updated'].includes(r.status)).length} written, ${Object.values(results).filter((r) => ['same', 'kept'].includes(r.status)).length} skipped, ${failures.length} failed`)
           : !selected.size ? text('请选择至少一个 Agent。', 'Select at least one Agent.')
           : unresolved ? text('请先处理已选目标的内容冲突。', 'Resolve conflicts for the selected targets first.')
@@ -200,7 +193,7 @@ export default function SkillInstallDialog({ skillName, source, sourceError, exp
           <button className={styles.link} disabled={busy || !source} onClick={onExport}>{text('导出到文件夹', 'Export to folder')}</button>
           <button className={styles.link} disabled={busy || loading || !source} onClick={() => void load(false)}>{text('重新检查', 'Refresh')}</button>
           <span className={styles.spacer} />
-          <button disabled={busy} onClick={onClose}>{finished ? text('完成', 'Done') : text('取消', 'Cancel')}</button>
+          <button disabled={exporting} onClick={onClose}>{running ? text('后台继续','Continue in background') : finished ? text('完成', 'Done') : text('取消', 'Cancel')}</button>
           {(!finished || failures.length > 0) && <button className={styles.primary} disabled={busy || loading || !source || !!sourceError || !!error || !targets.length || (!finished && (unresolved || blocked))} onClick={() => void run(finished)}>
             {running ? text('安装中…', 'Installing…') : finished ? text(`重试失败项 (${failures.length})`, `Retry failed (${failures.length})`) : text(`安装到 ${selected.size} 个 Agent`, `Install to ${selected.size} Agents`)}
           </button>}

@@ -5,7 +5,13 @@ import { existsSync } from "fs";
 import { join, basename } from "path";
 import { registerAgentInstructionIPC } from "./agentInstruction";
 import { appendIPCApiLog } from "./appErrorLog";
-import { createSkillBatchInstaller } from "./skillBatchInstall";
+import { createInstallQueue } from './installQueue'
+import {getDB} from './sqlitedb'
+import {randomUUID} from 'crypto'
+import {compareSkills,inspectSkills,type Finding} from './inspection'
+import {computeMcpEntryChecksum} from './mcpDrift'
+import {generateExportFiles,toSkillSlug} from '../shared/skillExport'
+import { skillDirectoryFingerprint,activeSkillPaths,checkPath,createSkillBatchInstaller } from "./skillBatchInstall";
 import type { SkillInstallSource, SkillInstallRequest } from "../shared/skillInstall";
 import { polishPrompt } from "./aiPolish";
 import { polishRulesFile } from "./aiPolish";
@@ -1391,36 +1397,260 @@ export function setupIPC(): void {
     }
   };
 
+  function trusted(event:Electron.IpcMainInvokeEvent){
+    const main=getMainWindow()
+    const frame=event.senderFrame
+    if(!main||event.sender!==main.webContents||!frame||frame!==event.sender.mainFrame||!/^http:\/\/(localhost|127\.0\.0\.1):\d+\//.test(frame.url))throw new Error('FORBIDDEN')
+    return main
+  }
+  let project:string|undefined
+  let scan:AbortController|undefined
+  let snapshot: {id:string, rows:Finding[]} | undefined
+  ipcMain.handle("inspection:compare", async (event, id:string, a:number, b:number)=>{
+    trusted(event)
+    if (!snapshot || snapshot.id!==id || !scan || !Number.isInteger(a) || !Number.isInteger(b)) throw new Error("STALE")
+    return compareSkills(snapshot.rows[a], snapshot.rows[b], scan.signal)
+  })
+  const attached=new WeakSet<Electron.WebContents>()
+  ipcMain.handle(
+    "inspection:read",
+    async (event, id: string, action: string) => {
+      const win = trusted(event);
+      if (!attached.has(event.sender)) {
+        attached.add(event.sender);
+        event.sender.once("destroyed", () => {
+          project = undefined;
+          snapshot = undefined;
+          scan?.abort();
+        });
+      }
+      scan?.abort();
+      snapshot = undefined;
+      if (action === "cancel") return;
+      const task = (scan = new AbortController());
+      if (action === "choose") {
+        const result = await dialog.showOpenDialog(win, {
+          properties: ["openDirectory"],
+        });
+        task.signal.throwIfAborted();
+        if (!result.canceled) project = result.filePaths[0];
+      }
+      if (action === "release") project = undefined;
+      const agent = getInstallableAgent(id);
+      if (!agent || !["claude", "codex"].includes(id))
+        throw new Error("Unsupported Agent");
+      const roots = [{ path: agent.skillsPath, scope: "global" }];
+      if (id === "codex")
+        roots.push({
+          path: join(app.getPath("home"), ".agents", "skills"),
+          scope: "candidate",
+        });
+      if (project)
+        roots.push({
+          path: join(
+            project,
+            id === "claude" ? ".claude" : ".agents",
+            "skills",
+          ),
+          scope: "project",
+        });
+      const records = listDistributions(id).filter(
+        (r) => r.status !== "removed" && r.targetScope === "global",
+      );
+      const rows = await inspectSkills(
+        roots,
+        task.signal,
+        async (path, hash) => {
+          const hits = records.filter(
+            (r) => r.toolType === "skill" && r.skillDir === path,
+          );
+          if (hits.length !== 1 || !hits[0].checksum)
+            return { status: hits.length ? "unknown" : "untracked" };
+          const baseline = getDB()
+            .prepare(
+              "SELECT baseline_content FROM agent_distribution WHERE id=?",
+            )
+            .get(hits[0].id) as { baseline_content: string };
+          const matches = baseline.baseline_content?.startsWith(
+            "dir-sha256-v1:",
+          )
+            ? baseline.baseline_content === "dir-sha256-v1:" + hash
+            : (await computeDirChecksum(path)) === hits[0].checksum;
+          return {
+            status: matches ? "baseline" : "changed",
+            version: hits[0].version,
+          };
+        },
+      );
+      for (const r of records)
+        if (r.toolType === "skill" && !rows.some((v) => v.path === r.skillDir))
+          rows.push({
+            path: r.skillDir,
+            name: r.folderName,
+            scope: "global",
+            status: "unknown",
+          });
+      const mcp = getMcpTarget(id);
+      if (mcp?.exists) {
+        const path = mcp.absolutePath;
+        try {
+          await checkPath(path);
+          for (const entry of listMcpServers(mcp)) {
+            const hash = computeMcpEntryChecksum(entry.raw);
+            const hits = records.filter(
+              (r) =>
+                r.toolType === "mcp" &&
+                r.folderName === entry.name &&
+                r.skillDir === path,
+            );
+            rows.push({
+              scope: "MCP",
+              name: entry.name,
+              path,
+              hash,
+              status:
+                hits.length !== 1
+                  ? "untracked"
+                  : hits[0].checksum === hash
+                    ? "baseline"
+                    : "changed",
+            });
+          }
+        } catch {
+          rows.push({ scope: "MCP", name: "—", path, status: "unavailable" });
+        }
+      }
+      task.signal.throwIfAborted();
+      snapshot = {id: randomUUID(), rows};
+      return { rows, project, scanId:snapshot.id };
+    },
+  );
   const batchInstaller = createSkillBatchInstaller({
     getAgent: getInstallableAgent,
-    writeSource: (dir, source) => writeSkillTo(dir, source.files, source.skillId),
-    record: async (result, source) => {
-      await recordDistribution({
-        agentId: result.agentId,
-        skillId: source.skillId ?? "",
-        folderName: source.folderName,
-        skillDir: result.skillDir,
-        status: "applied",
-        sourceRef: source.skillId ?? "",
-        backupDir: result.backupDir,
-        toolType: "skill",
-        version: source.version,
-        checksum: await computeDirChecksum(result.skillDir),
-        targetScope: "global",
-      });
+    writeSource: async (dir, source) => {
+      if (source.skillId) {
+        const skill = await getCurrentAgentSkillBySkillId(source.skillId);
+        if (
+          !skill ||
+          JSON.stringify(generateExportFiles(skill)) !==
+            JSON.stringify(source.files)
+        )
+          throw new Error("技能来源已改变，请重新预览");
+      }
+      await writeSkillTo(dir, source.files, source.skillId);
+    },
+    record: async (result, source, fingerprint, commit) => {
+      const checksum = await computeDirChecksum(result.skillDir);
+      if ((await skillDirectoryFingerprint(result.skillDir)) !== fingerprint)
+        throw new Error("VERIFY_FAILED");
+      commit(() =>
+        recordDistribution({
+          baselineContent: "dir-sha256-v1:" + fingerprint,
+          agentId: result.agentId,
+          skillId: source.skillId ?? "",
+          folderName: source.folderName,
+          skillDir: result.skillDir,
+          status: "applied",
+          sourceRef: source.skillId ?? "",
+          backupDir: result.backupDir,
+          toolType: "skill",
+          version: source.version,
+          checksum,
+          targetScope: "global",
+        }),
+      );
     },
   });
-  ipcMain.handle("skill:previewBatchInstall", async (_event, args: { source: SkillInstallSource; agentIds: string[] }) => {
-    try {
-      return { success: true, data: await batchInstaller.preview(args.source, args.agentIds) };
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
-    }
+  let queue: ReturnType<typeof createInstallQueue> | undefined;
+  const jobs = () => (queue ??= createInstallQueue(getDB(), batchInstaller,async skillId=>{
+    const skill=await getCurrentAgentSkillBySkillId(skillId)
+    return skill?{skillId,folderName:toSkillSlug(skill.name)||skillId,version:skill.versionLabel,files:generateExportFiles(skill)}:null
+  }));
+  ipcMain.handle(
+    "install:submit",
+    (event, id: string, items: SkillInstallRequest[]) => {
+      trusted(event);
+      return jobs().submit(id, items);
+    },
+  );
+  ipcMain.handle("install:clear", (event) => {
+    trusted(event);
+    jobs().clear();
+    return jobs().history();
   });
-  ipcMain.handle("skill:applyBatchTarget", async (_event, args: SkillInstallRequest) => {
-    const result = await batchInstaller.install(args);
-    return { success: true, data: result };
+  ipcMain.handle("install:inspect", async (event, id: string) => {
+    trusted(event);
+    const row = getDB()
+      .prepare(
+        "SELECT agent,folder,source_hash,previous_hash,backup FROM install_attempt WHERE id=? AND status='interrupted'",
+      )
+      .get(id) as
+      | {
+          agent: string;
+          folder: string;
+          source_hash: string;
+          previous_hash: string | null;
+          backup: string | null;
+        }
+      | undefined;
+    const agent = row && getInstallableAgent(row.agent);
+    if (
+      !row ||
+      !agent ||
+      !/^[a-zA-Z0-9一-鿿][a-zA-Z0-9一-鿿._-]*$/.test(row.folder)
+    )
+      throw new Error("Invalid target");
+    const path = join(agent.skillsPath, row.folder);
+    await checkPath(path);
+    const hash = await skillDirectoryFingerprint(path);
+    if (hash === row.source_hash) return "current";
+    if (hash === row.previous_hash) return "previous";
+    if (!hash && row.backup) return "checkBackup";
+    return "external";
   });
+  ipcMain.handle("install:page", (event, page:number) => {
+    trusted(event);
+    return jobs().page(page);
+  });
+  ipcMain.handle("install:list", (event) => {
+    trusted(event);
+    return jobs().history();
+  });
+  ipcMain.handle(
+    "install:retry",
+    (event, id: string, choice?: "keep" | "replace") => {
+      trusted(event);
+      return jobs().retry(id, choice);
+    },
+  );
+  ipcMain.handle(
+    "skill:previewBatchInstall",
+    async (
+      _event,
+      args: { source: SkillInstallSource; agentIds: string[] },
+    ) => {
+      try {
+        trusted(_event);
+        return {
+          success: true,
+          data: await batchInstaller.preview(args.source, args.agentIds),
+        };
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    },
+  );
+  ipcMain.handle(
+    "skill:applyBatchTarget",
+    async (_event, args: SkillInstallRequest) => {
+      trusted(_event);
+      const result = await batchInstaller.install(args);
+      return { success: true, data: result };
+    },
+  );
 
   // 导出 Skill 为文件夹 (SKILL.md 标准结构；有技能包时导出完整目录树)
   ipcMain.handle(
@@ -1462,6 +1692,7 @@ export function setupIPC(): void {
   });
 
   // 安装 Skill 到指定 Agent 的默认 skills 目录
+  const conflicts = new Map<string, SkillInstallRequest>();
   ipcMain.handle(
     "skill:installToAgent",
     async (
@@ -1481,50 +1712,47 @@ export function setupIPC(): void {
           return { success: false, error: `未知的 Agent: ${agentId}` };
         }
 
-        // 确保 skills 根目录存在（即便 Agent 未安装，也允许用户创建）
-        await mkdir(agent.skillsPath, { recursive: true });
-
-        const skillDir = join(agent.skillsPath, folderName);
-
-        // 分发对账：目录已存在 → 冲突。未 force 则先返回冲突现场，让前端确认，不静默覆盖
-        let backupDir: string | null = null
-        if (existsSync(skillDir)) {
-          let existing: string[] = []
-          try { existing = await readdir(skillDir) } catch { existing = [] }
-          if (!args.force) {
-            return { success: true, conflicted: true, data: { skillDir, existing } }
-          }
-          // 覆盖：先整目录备份到 <skillDir>.pmbak-<ts>
-          const ts = new Date().toISOString().replace(/[:.]/g, "-")
-          backupDir = `${skillDir}.pmbak-${ts}`
-          await rm(backupDir, { recursive: true, force: true })
-          await cp(skillDir, backupDir, { recursive: true })
+        trusted(_event);
+        const source = { folderName, files, skillId };
+        const preview = await batchInstaller.preview(source, [agentId]);
+        const target = preview.targets[0];
+        const key = _event.sender.id + ":" + target.skillDir;
+        const previous = conflicts.get(key);
+        conflicts.delete(key);
+        const request = {
+          source,
+          sourceFingerprint: preview.sourceFingerprint,
+          target,
+        };
+        if (
+          target.state === "conflict" &&
+          (!args.force ||
+            previous?.sourceFingerprint !== preview.sourceFingerprint ||
+            previous?.target.fingerprint !== target.fingerprint)
+        ) {
+          conflicts.set(key, request);
+          return {
+            success: true,
+            conflicted: true,
+            data: {
+              skillDir: target.skillDir,
+              existing: await readdir(target.skillDir),
+            },
+          };
         }
-
-        await writeSkillTo(skillDir, files, skillId);
-
-        // 内容指纹：用于后续漂移检测（用户手改 / 版本不一致）
-        let checksum = ""
-        try {
-          checksum = await computeDirChecksum(skillDir)
-        } catch {
-          checksum = ""
-        }
-
-        // 落分发基线（v8：带工具类型、版本、指纹，供矩阵与体检使用）
-        await recordDistribution({
-          agentId,
-          skillId: skillId ?? "",
-          folderName,
-          skillDir,
-          status: "applied",
-          sourceRef: skillId ?? "",
-          backupDir,
-          toolType: "skill",
-          checksum,
+        if (target.state === "error") throw new Error(target.error);
+        const result = await batchInstaller.install({
+          ...request,
+          decision: target.state === "conflict" ? "replace" : undefined,
         });
-
-        return { success: true, conflicted: false, data: skillDir, backupDir, checksum };
+        if (result.status === "error") throw new Error(result.error);
+        return {
+          success: true,
+          conflicted: false,
+          data: result.skillDir,
+          backupDir: result.backupDir,
+          checksum: await computeDirChecksum(result.skillDir),
+        };
       } catch (error) {
         return {
           success: false,
@@ -1760,6 +1988,7 @@ export function setupIPC(): void {
           continue;
         }
         try {
+          trusted(_event);await checkPath(target.absolutePath);if(activeSkillPaths.has(target.absolutePath))throw new Error("正在还原，请稍后重试");
           const written = installMcpServer(target, args.spec);
           // 记基线供后续漂移检测；记录失败不影响写入结果
           try {
@@ -1839,7 +2068,10 @@ export function setupIPC(): void {
     try {
       // outcome.ok=false 属于业务失败（没有基线/库内已删），不是调用失败，
       // 照常返回给前端展示具体原因，不抛错
-      const outcome = await rollbackDistribution(args.id);
+      const main=trusted(_event)
+      const outcome = await rollbackDistribution(args.id,async detail=>(await dialog.showMessageBox(main,{
+        type:'warning',message:'请核对还原目标和基线',detail,buttons:['取消','备份并还原'],defaultId:0,cancelId:0
+      })).response===1);
       return { success: true, data: outcome };
     } catch (error) {
       return {
@@ -1857,7 +2089,8 @@ export function setupIPC(): void {
         const target = getMcpTarget(args?.agentId);
         if (!target) return { success: false, error: "未知的 Agent" };
         if (!args?.name) return { success: false, error: "缺少服务名" };
-        const result = removeMcpServer(target, args.name);
+        trusted(_event);await checkPath(target.absolutePath);if(activeSkillPaths.has(target.absolutePath))throw new Error("正在还原，请稍后重试");
+          const result = removeMcpServer(target, args.name);
         if (result.removed) markMcpRemoved(args.agentId, args.name);
         return { success: true, data: result };
       } catch (error) {
