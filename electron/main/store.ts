@@ -9,7 +9,7 @@ import { getDataRoot } from './dataPaths'
 
 export interface GitHubUser {
   id: string | number
-  provider: 'github' | 'google' | 'email'
+  provider: 'github' | 'google' | 'email' | 'sso'
   login: string
   name: string | null
   avatar_url: string
@@ -19,7 +19,7 @@ export interface GitHubUser {
 }
 
 export interface AuthData {
-  provider: 'github' | 'google' | 'email' | null
+  provider: 'github' | 'google' | 'email' | 'sso' | null
   accessToken: string | null
   refreshToken: string | null
   user: GitHubUser | null
@@ -31,7 +31,7 @@ export interface SkillAppSettings {
   installMethod: 'symlink' | 'copy'
   /** 额外扫描 SKILL.md 的目录或文件路径（支持 ~；启动与保存设置时会同步到 Agent Skills） */
   customScanPaths: string[]
-  /** 预留：监听外部目录变更 */
+  /** 监听外部目录变更 */
   watchExternalFolders: boolean
 }
 
@@ -180,8 +180,8 @@ export interface StoreData {
   promptHubSkillSync: PromptHubSyncState
 }
 
-function isAuthProvider(value: unknown): value is 'github' | 'google' | 'email' {
-  return value === 'github' || value === 'google' || value === 'email'
+function isAuthProvider(value: unknown): value is 'github' | 'google' | 'email' | 'sso' {
+  return value === 'github' || value === 'google' || value === 'email' || value === 'sso'
 }
 
 function toStringOrNull(value: unknown): string | null {
@@ -392,11 +392,12 @@ class Store {
     }
   }
 
-  private async save(): Promise<void> {
+  private async save(strict = false): Promise<void> {
     try {
       const storePath = this.getStorePath()
       await writeFile(storePath, JSON.stringify(this.data, null, 2), 'utf-8')
     } catch (error) {
+      if (strict) throw error
       console.error('Store save error:', error)
     }
   }
@@ -411,6 +412,23 @@ class Store {
     await this.init()
     this.data.auth = auth
     await this.save()
+  }
+
+  async setWebsiteSession(auth: AuthData, hub: PromptHubAuth): Promise<void> {
+    await this.init()
+    const { auth: previous, promptHubSync, promptHubSkillSync, promptHubAuth } = this.data
+    if (promptHubAuth.userId !== hub.userId) {
+      this.data.promptHubSync = { lastServerTime: null, lastSyncAt: null }
+      this.data.promptHubSkillSync = { lastServerTime: null, lastSyncAt: null }
+    }
+    this.data.promptHubAuth = { ...hub, baseUrl: getApiBaseUrl() }
+    this.data.auth = auth
+    try {
+      await this.save(true)
+    } catch (error) {
+      if (this.data.auth === auth) Object.assign(this.data, { auth: previous, promptHubSync, promptHubSkillSync, promptHubAuth })
+      throw error
+    }
   }
 
   async clearAuth(): Promise<void> {
@@ -486,7 +504,12 @@ class Store {
       prompts: mergedPrompts,
       notifications: mergedNotifications,
     }
-    await this.save()
+    try {
+      await this.save(true)
+    } catch (error) {
+      if (this.data.settings.skills === mergedSkills) this.data.settings = prev
+      throw error
+    }
   }
 
   // ==================== Organization 相关 ====================

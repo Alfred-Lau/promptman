@@ -62,7 +62,7 @@ function isPromptFile(filePath: string): boolean {
 /**
  * 收集目录下（一层）所有 prompt 文件路径
  */
-function collectPromptFilesInDir(dir: string, seen: Set<string>, out: string[]): void {
+function collectPromptFilesInDir(dir: string, seen: Set<string>, out: string[], errors?: string[]): void {
   try {
     const entries = readdirSync(dir, { withFileTypes: true })
     for (const ent of entries) {
@@ -73,13 +73,13 @@ function collectPromptFilesInDir(dir: string, seen: Set<string>, out: string[]):
       seen.add(absPath)
       out.push(absPath)
     }
-  } catch { /* ignore */ }
+  } catch { errors?.push(dir) }
 }
 
 /**
  * 收集配置路径和已知规则目录下的所有 prompt 文件路径（去重）
  */
-export function collectPromptFilePaths(customScanPaths: string[]): string[] {
+export function collectPromptFilePaths(customScanPaths: string[], errors?: string[]): string[] {
   const seen = new Set<string>()
   const out: string[] = []
 
@@ -87,14 +87,14 @@ export function collectPromptFilePaths(customScanPaths: string[]): string[] {
   for (const raw of KNOWN_PROMPT_RULE_PATHS) {
     const dir = expandUserPath(raw)
     if (existsSync(dir)) {
-      collectPromptFilesInDir(dir, seen, out)
+      collectPromptFilesInDir(dir, seen, out, errors)
     }
   }
 
   // 用户自定义路径
   for (const raw of customScanPaths) {
     const p = resolve(expandUserPath(raw))
-    if (!p || !existsSync(p)) continue
+    if (!p || !existsSync(p)) { errors?.push(raw); continue }
 
     let kind: 'file' | 'dir' | null = null
     try {
@@ -109,7 +109,7 @@ export function collectPromptFilePaths(customScanPaths: string[]): string[] {
         out.push(p)
       }
     } else if (kind === 'dir') {
-      collectPromptFilesInDir(p, seen, out)
+      collectPromptFilesInDir(p, seen, out, errors)
     }
   }
 
@@ -161,13 +161,14 @@ function stablePromptIdForPath(absPath: string): string {
 export async function syncPromptsFromCustomPaths(): Promise<PromptPathSyncResult> {
   const settings = await store.getSettings()
   const paths = settings.prompts?.customScanPaths ?? []
-  const promptFiles = collectPromptFilePaths(paths)
+  const errors: string[] = []
+  const promptFiles = collectPromptFilePaths(paths, errors)
 
   const result: PromptPathSyncResult = {
     scannedFiles: promptFiles.length,
     imported: 0,
     skippedUnchanged: 0,
-    errors: [],
+    errors,
   }
 
   for (const filePath of promptFiles) {

@@ -1,12 +1,12 @@
 import { lstat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { INSTALLABLE_AGENT_DEFINITIONS, listInstallableAgents } from "./agentInstallPaths";
+import { getInstallableAgent, listInstallableAgents } from "./agentInstallPaths";
 import { getDB } from "./sqlitedb/db";
 
 // Only an explicit report for this version can attribute a use to an agent.
 // Installations, searches, downloads and anonymous counters are independent.
 export function reportSkillUse(id: string, agent: unknown) {
-  if (!INSTALLABLE_AGENT_DEFINITIONS.some((a) => a.id === agent)) return 400;
+  if (typeof agent !== "string" || !getInstallableAgent(agent)) return 400;
   const db = getDB();
   return db.transaction(() => {
     const now = new Date().toISOString();
@@ -55,6 +55,7 @@ export async function skillActivity() {
     await Promise.all(
       paths.slice(i, i + 24).map(async ({ skill, agent, dir }) => {
         if (!dir || !agent) return;
+        if (agent.startsWith("custom-") && roots.get(resolve(dirname(dir))) !== agent) return;
         try {
           if (!(await lstat(dir)).isDirectory() || !(await lstat(join(dir, "SKILL.md"))).isFile()) return;
           const key = JSON.stringify([skill, agent]);

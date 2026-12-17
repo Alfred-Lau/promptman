@@ -4,6 +4,10 @@ import { setCliWriteAccess } from "./cliAccess";
 import { repairCli } from "./cliAuth";
 import { getApiBaseUrl } from "./prompthub/endpoint";
 import { setupEndpointIPC } from "./endpoints/ipc";
+import { saveCustomAgent, removeCustomAgent } from "./customAgents";
+import { scanClient, lastScan } from "./clientScan";
+import { desktopSso } from "./desktopSso";
+import { saveWebsiteSession } from "./auth";
 import { ipcMain, BrowserWindow, dialog, app, shell, Notification } from "electron";
 import { mkdir, writeFile, rm, readFile, cp, readdir } from "fs/promises";
 import { existsSync } from "fs";
@@ -43,7 +47,7 @@ import { installSkill, uninstallSkill, listInstalledSkills, scanInstalledSkills 
 import type { InstallOptions } from "./cliRunner";
 import { getExtensionServerInfo } from "./extensionServer";
 import { syncAgentSkillsFromCustomPaths, getExistingKnownPaths, rewriteSkillMdOnDisk, deleteSkillMdOnDisk, persistAgentSkillEmbeddingVersion } from "./skillPathSync";
-import { startSkillWatcher, stopSkillWatcher } from "./skillWatcher";
+import { startSkillWatcher } from "./skillWatcher";
 import {
   listInstallableAgents,
   getInstallableAgent,
@@ -365,6 +369,7 @@ export function setupIPC(): void {
           home: p.home,
           dataRoot: p.dataRoot,
           dataRootMode: p.dataRootMode,
+          activeMode: p.activeMode,
           electronUserData: p.electronUserData,
           dotPromptmanDir: p.dotPromptmanDir,
           preferenceFile: p.preferenceFile,
@@ -1717,6 +1722,38 @@ export function setupIPC(): void {
   );
 
   // 列出已知 AI Agent 的安装信息（供「安装 Skill」弹层展示可选目标）
+  ipcMain.handle("agent:chooseConfig", async event => {
+    const main = trusted(event);
+    const selection = await dialog.showOpenDialog(main, { properties: ["openDirectory", "showHiddenFiles"] });
+    return selection.canceled ? null : selection.filePaths[0];
+  });
+  ipcMain.handle("agent:registration", async (event, action, input) => {
+    trusted(event);
+    let id: string | undefined;
+    try {
+      if (action === "remove") removeCustomAgent(input.id);
+      else if (action === "save") {
+        const reserved = listInstallableAgents().filter(a => !a.custom).map(a => a.parentPath);
+        id = saveCustomAgent(input, reserved);
+      } else throw Error("UNKNOWN");
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "REGISTRY" };
+    }
+    try {
+      await startSkillWatcher();
+      const agent = id && getInstallableAgent(id);
+      if (agent && agent.skillsDirExists) {
+        const skills = await syncAgentSkillsFromCustomPaths(agent.skillsPath);
+        const changes = skills.imported + skills.removed;
+        if (changes) event.sender.send("default-data:seeded", { prompts: 0, skills: changes, subAgents: 0 });
+        return { success: true, id, warning: skills.errors.length > 0 };
+      }
+      return { success: true, id };
+    } catch {
+      return { success: true, id, warning: true };
+    }
+  });
+
   ipcMain.handle("skill:listInstallableAgents", async () => {
     try {
       const agents = listInstallableAgents();
@@ -3135,6 +3172,28 @@ export function setupIPC(): void {
   // ==================== Auth IPC ====================
 
   // GitHub 登录
+  let pendingLogin: AbortController | undefined;
+  ipcMain.handle("auth:sso:cancel", event => { trusted(event); pendingLogin?.abort(); });
+  ipcMain.handle("auth:sso:login", async (_event, locale) => {
+    trusted(_event);
+    const controller = new AbortController();
+    pendingLogin?.abort();
+    pendingLogin = controller;
+    const timeout = setTimeout(() => controller.abort(), 300000);
+    try {
+      const session = await desktopSso(getApiBaseUrl(), locale === "zh", url => shell.openExternal(url), controller.signal);
+      controller.signal.throwIfAborted();
+      const user = await saveWebsiteSession(session);
+      getMainWindow()?.focus();
+      return { success: true, data: { user } };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : "SSO failed" };
+    } finally {
+      clearTimeout(timeout);
+      if (pendingLogin === controller) pendingLogin = undefined;
+    }
+  });
+
   ipcMain.handle("auth:github:login", async () => {
     try {
       const authData = await githubLogin();
@@ -3246,6 +3305,25 @@ export function setupIPC(): void {
     }
   });
 
+  ipcMain.handle("scan:last", event => { trusted(event); return lastScan(); });
+  ipcMain.handle("scan:run", async (_event, scope, paths) => {
+    try {
+      trusted(_event);
+      if (scope !== "all" && scope !== "skills") throw Error("Invalid scope");
+      const patch = scope === "skills" ? { skills: paths.skills } : { skills: paths.skills, prompts: paths.prompts };
+      await store.updateSettings(patch);
+      await startSkillWatcher();
+      const report = scope === "all" ? await scanClient() : null;
+      const skills = report ? report.skills.value : await syncAgentSkillsFromCustomPaths();
+      const changes = (skills?.imported ?? 0) + (skills?.removed ?? 0);
+      const prompts = report?.prompts.value?.imported ?? 0;
+      if (changes || prompts) getMainWindow()?.webContents.send("default-data:seeded", { prompts, skills: changes, subAgents: 0 });
+      return { success: true, data: report ?? skills };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
   // 更新设置
   ipcMain.handle(
     "settings:update",
@@ -3258,8 +3336,10 @@ export function setupIPC(): void {
         if (settings.language !== undefined && settings.language !== prevSettings.language) {
           rebuildMenu().catch((err) => console.error('[Menu] rebuildMenu error:', err));
         }
-        if (settings.skills !== undefined) {
+        if (settings.skills && (settings.skills.watchExternalFolders !== prevSettings.skills?.watchExternalFolders ||
+            JSON.stringify(settings.skills.customScanPaths) !== JSON.stringify(prevSettings.skills?.customScanPaths))) {
           try {
+            await startSkillWatcher();
             const sr = await syncAgentSkillsFromCustomPaths();
             const win = getMainWindow();
             if (win && !win.isDestroyed() && sr.imported > 0) {
@@ -3269,14 +3349,11 @@ export function setupIPC(): void {
                 subAgents: 0,
               });
             }
-            // 自定义路径可能变化：重建实时监听（失败仅 warn，不阻塞设置保存）
-            stopSkillWatcher();
-            await startSkillWatcher();
           } catch (e) {
             console.warn("[SkillPathSync] After settings update:", e);
           }
         }
-        if (settings.prompts !== undefined) {
+        if (settings.prompts && JSON.stringify(settings.prompts.customScanPaths) !== JSON.stringify(prevSettings.prompts?.customScanPaths)) {
           try {
             const pr = await syncPromptsFromCustomPaths();
             const win = getMainWindow();

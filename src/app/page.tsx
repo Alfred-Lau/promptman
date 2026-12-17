@@ -17,6 +17,7 @@ import UserAvatar from "@/components/UserAvatar";
 import Settings, { type SettingsNavSection } from "@/components/Settings";
 import SearchHome from "@/components/SearchHome";
 import HomeOverview from "@/components/HomeOverview";
+import AgentRegistration from "@/components/AgentRegistration";
 import { AgentCards, AgentDetail, MATRIX_SELECTION_ID, MCP_SELECTION_ID, useLocalAgents } from "@/components/LocalAgents";
 import { DistributionMatrix } from "@/components/DistributionMatrix";
 import { McpServers } from "@/components/McpServers";
@@ -26,8 +27,7 @@ import DiscoverSidebar, { type DiscoverSection } from "@/components/DiscoverSide
 import SkillVersionPane from "@/components/SkillVersionPane";
 import VariableFillModal from "@/components/VariableFillModal";
 import { extractVariables, fillTemplate } from "@/lib/promptVariables";
-import { AuthLoginPage } from "@/modules/auth";
-import type { AuthProvider, EmailLoginPayload, EmailRegisterPayload, AuthUser } from "@/modules/auth";
+import type { AuthUser } from "@/modules/auth";
 import type { PromptMetadata, AgentSkillMetadata, LibraryItem, TagDefinition } from "@/lib/seekdb/types";
 import type { CloudLibraryFolder } from "@/lib/seekdb/api";
 import { libraryAPI, tagAPI, agentSkillAPI, promptAPI } from "@/lib/seekdb/api";
@@ -206,7 +206,7 @@ export default function Home() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [userLoading, setUserLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [authLoadingProvider, setAuthLoadingProvider] = useState<AuthProvider | null>(null);
+  const loginAttempt = useRef(0);
   // PromptHub 云同步状态
   const [hubSyncing, setHubSyncing] = useState(false);
   const [hubSyncError, setHubSyncError] = useState<string | null>(null);
@@ -387,109 +387,6 @@ export default function Home() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // OAuth 登录（Google / GitHub）
-  const handleOAuthLogin = async (provider: "google" | "github") => {
-    const channel = provider === "google" ? "auth:google:login" : "auth:github:login";
-    try {
-      setAuthLoadingProvider(provider);
-      setAuthError(null);
-      if (typeof window !== "undefined" && window.electronAPI) {
-        const result = await window.electronAPI.invoke(channel);
-        if (result.success && result.data?.user) {
-          setCurrentUser(result.data.user);
-          setActiveTab("home");
-          setViewMode("home");
-          const hubUser = await window.electronAPI.invoke("prompthub:auth:user");
-          setPromptHubCloudLinked(Boolean(hubUser.success && hubUser.data));
-        } else if (result.error) {
-          console.error(`${provider} login failed:`, result.error);
-          setAuthError(result.error);
-        }
-      }
-    } catch (err) {
-      console.error(`${provider} login error:`, err);
-      setAuthError(err instanceof Error ? err.message : pv.authErrorLogin);
-    } finally {
-      setAuthLoadingProvider(null);
-    }
-  };
-
-  // 邮箱登录
-  const handleEmailLogin = async (payload: EmailLoginPayload) => {
-    try {
-      setAuthLoadingProvider("email");
-      setAuthError(null);
-      if (typeof window !== "undefined" && window.electronAPI) {
-        const result = await window.electronAPI.invoke("auth:email:login", payload);
-        if (result?.success && result.data?.user) {
-          setCurrentUser(result.data.user);
-          setActiveTab("home");
-          setViewMode("home");
-          setPromptHubCloudLinked(true);
-          // 登录成功后全量拉取云端数据
-          triggerHubSync(true);
-        } else {
-          setAuthError(result?.error || pv.authErrorEmailLogin);
-        }
-      } else {
-        setAuthError(pv.authErrorEmailLogin);
-      }
-    } catch (err) {
-      console.error("Email login error:", err);
-      setAuthError(err instanceof Error ? err.message : pv.authErrorEmailLogin);
-    } finally {
-      setAuthLoadingProvider(null);
-    }
-  };
-
-  // 发送邮箱验证码
-  const handleSendEmailCode = async (email: string, purpose?: "register"): Promise<{ success: boolean; error?: string }> => {
-    try {
-      if (typeof window !== "undefined" && window.electronAPI) {
-        const result = await window.electronAPI.invoke("auth:email:sendCode", { email, purpose });
-        if (result.success) {
-          return { success: true };
-        }
-        return { success: false, error: result.error || "发送失败" };
-      }
-      return { success: false, error: "应用未初始化" };
-    } catch (err) {
-      console.error("Send email code error:", err);
-      return { success: false, error: err instanceof Error ? err.message : "发送验证码失败" };
-    }
-  };
-
-  // 邮箱注册
-  const handleEmailRegister = async (payload: EmailRegisterPayload) => {
-    try {
-      setAuthLoadingProvider("email");
-      setAuthError(null);
-      if (typeof window !== "undefined" && window.electronAPI) {
-        const result = await window.electronAPI.invoke("auth:email:register", payload);
-        if (result.success && result.data?.user) {
-          setCurrentUser(result.data.user);
-          setActiveTab("home");
-          setViewMode("home");
-          setPromptHubCloudLinked(true);
-          // 注册后全量同步（通常没有云端数据，但保持一致性）
-          triggerHubSync(true);
-        } else if (result.error) {
-          setAuthError(result.error);
-        }
-      }
-    } catch (err) {
-      console.error("Email register error:", err);
-      setAuthError(err instanceof Error ? err.message : "注册失败，请稍后重试");
-    } finally {
-      setAuthLoadingProvider(null);
-    }
-  };
-
-  // GitHub 登录（兼容旧调用）
-  const handleGitHubLogin = async () => {
-    await handleOAuthLogin("github");
-  };
-
   // 登出
   const handleLogout = async () => {
     try {
@@ -546,15 +443,27 @@ export default function Home() {
     }
   };
 
-  // 打开登录页（页面方式）
-  const handleOpenLoginPage = () => {
+  const handleOpenLoginPage = async () => {
     if (currentUser) return;
+    const attempt = ++loginAttempt.current;
     setAuthError(null);
     setViewMode("login");
+    try {
+      const result = await window.electronAPI?.invoke("auth:sso:login", locale);
+      if (attempt !== loginAttempt.current) return;
+      if (!result?.success || !result.data?.user) throw Error(result?.error || pv.authErrorLogin);
+      setCurrentUser(result.data.user);
+      setPromptHubCloudLinked(true);
+      setViewMode(getDefaultViewByTab(activeTab));
+      triggerHubSync(true);
+    } catch (err) {
+      if (attempt === loginAttempt.current) setAuthError(err instanceof Error ? err.message : pv.authErrorLogin);
+    }
   };
 
-  // 从登录页返回应用（不登录也可继续使用）
   const handleBackFromLogin = () => {
+    loginAttempt.current++;
+    void window.electronAPI?.invoke("auth:sso:cancel");
     setViewMode(getDefaultViewByTab(activeTab));
   };
 
@@ -875,6 +784,7 @@ export default function Home() {
   };
 
   const localAgents = useLocalAgents(activeTab === "agents");
+  const [registration, setRegistration] = useState<"add" | "edit" | null>(null);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [generateType, setGenerateType] = useState<"auto" | "prompt" | "skill">("prompt");
 
@@ -894,18 +804,20 @@ export default function Home() {
 
   if (viewMode === "login") {
     return (
-      <AuthLoginPage
-        appName="PromptMan"
-        error={authError}
-        loadingProvider={authLoadingProvider}
-        onEmailLogin={handleEmailLogin}
-        onEmailRegister={handleEmailRegister}
-        onSendCode={handleSendEmailCode}
-        onOAuthLogin={handleOAuthLogin}
-        onOpenSettings={handleOpenSettings}
-        onBack={handleBackFromLogin}
-        onClearError={() => setAuthError(null)}
-      />
+      <main className="sso">
+        <style jsx>{`
+          .sso { width:min(92%, 500px); margin:16vh auto 0; padding:32px; background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:20px; }
+          .sso p { color:var(--text-secondary); overflow-wrap:anywhere; }
+          .sso button { font:inherit; cursor:pointer; color:var(--text-primary); background:transparent; padding:10px 16px; border-radius:10px; border:1px solid var(--border-color); }
+          .sso .btn-primary { color:white; background:var(--accent-color); }
+        `}</style>
+        <h2>{locale === "zh" ? "登录 PromptMan" : "Sign in to PromptMan"}</h2>
+        <p role="status" style={{ margin: "18px 0", lineHeight: 1.6 }}>
+          {authError || (locale === "zh" ? "请在系统浏览器中完成官网登录并授权。授权后将自动同步云端数据。" : "Sign in and authorize in your browser. Cloud sync starts after approval.")}
+        </p>
+        <button className="btn btn-primary" onClick={handleOpenLoginPage}>{locale === "zh" ? "重新打开浏览器" : "Reopen browser"}</button>{" "}
+        <button className="btn btn-secondary" onClick={handleBackFromLogin}>{locale === "zh" ? "返回本地模式" : "Back to local mode"}</button>
+      </main>
     );
   }
 
@@ -1139,10 +1051,23 @@ export default function Home() {
                 <div className="section-title">
                   <h2>{t.localAgents.title}</h2>
                 </div>
+                <div className="section-actions">
+                  <button type="button" className="section-action" onClick={() => setRegistration("add")}>
+                    <Plus size={14}/>{locale === "zh" ? "导入 Agent" : "Import agent"}
+                  </button>
                 <button type="button" className="section-action ghost" title={t.localAgents.refresh} onClick={() => void localAgents.refresh()}>
                   <RefreshCw size={14} />
                 </button>
+                </div>
               </div>
+              {registration && <AgentRegistration agent={registration === "edit" ? localAgents.selected : null}
+                close={() => setRegistration(null)} changed={async id => {
+                  await localAgents.refresh();
+                  localAgents.setQuery("");
+                  localAgents.setTab("overview");
+                  localAgents.setSelectedId(id ?? null);
+                  setListRefreshKey(key => key + 1);
+                }}/>}
               <div className="section-search">
                 <div className="email-topbar-search">
                   <Search size={16} className="email-topbar-search-icon" aria-hidden />
@@ -1242,6 +1167,8 @@ export default function Home() {
                 <McpServers onOpenAgent={(agentId) => localAgents.setSelectedId(agentId)} />
               ) : (
                 <AgentDetail
+                key={localAgents.selected?.parentPath}
+                onEdit={() => setRegistration("edit")}
                 agent={localAgents.selected}
                 skills={localAgents.skills}
                 tab={localAgents.tab}

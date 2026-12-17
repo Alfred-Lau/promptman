@@ -204,6 +204,14 @@ interface RemoteUser {
   createdAt?: string
 }
 
+export async function saveWebsiteSession(session: { token: string; userId: string; email: string; name: string }) {
+  const data = buildEmailAuthDataFromToken(session)
+  data.provider = 'sso'
+  if (data.user) data.user.provider = 'sso'
+  await store.setWebsiteSession(data, session)
+  return data.user
+}
+
 function buildEmailAuthDataFromToken(tokenResp: { token: string; userId: string; email: string; name: string }): AuthData {
   const email = tokenResp.email.trim().toLowerCase()
   const login = email.split('@')[0] || 'user'
@@ -300,7 +308,7 @@ export async function getAuthStatus(): Promise<AuthData> {
   const auth = await store.getAuth()
   if (!auth.user) return auth
 
-  if (auth.provider === 'email') {
+  if (auth.provider === 'email' || auth.provider === 'sso') {
     const hubAuth = await store.getPromptHubAuth()
     if (!hubAuth.token) {
       await store.clearUnifiedSession()

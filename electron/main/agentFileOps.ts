@@ -15,7 +15,7 @@ import { join, dirname, basename } from "path";
 import { homedir } from "os";
 import { checkPath, skillDirectoryFingerprint } from "./skillBatchInstall";
 import { getDB } from "./sqlitedb";
-import { INSTALLABLE_AGENT_DEFINITIONS, listInstallableAgents } from "./agentInstallPaths";
+import { getInstallableAgent, listInstallableAgents } from "./agentInstallPaths";
 
 export interface ConfigFileContent {
   absolutePath: string
@@ -118,7 +118,7 @@ const RULE_FILE_NAMES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md", "RULES.md"] as c
  * R4：规则管理左侧列表的数据源，也能用于「新建规则」候选。
  */
 export async function listRuleFiles(agentId: string): Promise<RuleFileInfo[]> {
-  const def = INSTALLABLE_AGENT_DEFINITIONS.find((d) => d.id === agentId)
+  const def = getInstallableAgent(agentId)
   if (!def) return []
   const dir = expandUserPath(def.parent)
   const out: RuleFileInfo[] = []

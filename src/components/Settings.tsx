@@ -2,6 +2,7 @@
 
 import ApiEndpointProfiles from "./ApiEndpointProfiles";
 import { ReleaseNotesView } from "./ReleaseNotesView";
+import type { ScanReport } from "../../electron/main/clientScan";
 import { useState, useEffect } from "react";
 import {
   Github,
@@ -127,6 +128,7 @@ export interface AppDataPaths {
   userData: string;
   home: string;
   dataRoot: string;
+  activeMode?: DataRootMode;
   dataRootMode: DataRootMode;
   electronUserData: string;
   dotPromptmanDir: string;
@@ -213,7 +215,16 @@ export default function Settings({
   const [dataMaintenanceMsg, setDataMaintenanceMsg] = useState<string | null>(null);
   const [skillSyncMsg, setSkillSyncMsg] = useState<string | null>(null);
   const [skillSyncing, setSkillSyncing] = useState(false);
-  const [promptSyncMsg, setPromptSyncMsg] = useState<string | null>(null);
+  const [report, setReport] = useState<ScanReport>();
+  const zh = locale === "zh";
+  useEffect(() => {
+    if (activeSection !== "prompt") return;
+    let active = true;
+    window.electronAPI?.invoke("scan:last").then(last => {
+      if (active && last?.time) setReport(prev => prev && prev.time > last.time ? prev : last);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [activeSection]);
   const [promptSyncing, setPromptSyncing] = useState(false);
 
   useEffect(() => {
@@ -267,6 +278,7 @@ export default function Settings({
       if (result.success && result.data) {
         const d = result.data as AppDataPaths;
         setDataPaths(d);
+        setDataRootApplyMsg(d.activeMode && d.activeMode !== d.dataRootMode ? s.dataRootRestartHint : null);
         setDataRootModeChoice(d.dataRootMode ?? "appUserData");
       }
     } catch (e) {
@@ -494,7 +506,8 @@ export default function Settings({
   const handleClearEmbeddingCache = async () => {
     setDataMaintenanceMsg(null);
     if (typeof window === "undefined" || !window.electronAPI) return;
-    const result = await window.electronAPI.invoke("app:clearEmbeddingCache");
+    if (!window.confirm(s.dataClearEmbedCacheDesc)) return;
+    const result = await window.electronAPI.invoke("app:clearEmbeddingCache").catch(() => ({ success: false, error: s.dataClearEmbedFail }));
     if (result.success) {
       setDataMaintenanceMsg(s.dataClearEmbedDone);
     } else {
@@ -544,13 +557,12 @@ export default function Settings({
     try {
       setSkillSyncing(true);
       setSkillSyncMsg(null);
-      const result = await skillPathSyncAPI.syncPaths();
-      setSkillSyncMsg(s.skillSyncResult(result.imported, result.skippedUnchanged));
-      setTimeout(() => setSkillSyncMsg(null), 4000);
+      const response = await window.electronAPI?.invoke("scan:run", "skills", { skills: skillSettings });
+      if (!response?.success) throw Error(response?.error || s.skillSyncError);
+      const result = response.data;
+      setSkillSyncMsg([s.skillSyncResult(result.imported, result.skippedUnchanged), ...result.errors].join(" · "));
     } catch (err) {
-      setSkillSyncMsg(s.skillSyncError);
-      setTimeout(() => setSkillSyncMsg(null), 4000);
-      console.error("Skill sync failed:", err);
+      setSkillSyncMsg(err instanceof Error ? err.message : s.skillSyncError);
     } finally {
       setSkillSyncing(false);
     }
@@ -594,14 +606,12 @@ export default function Settings({
   const handlePromptSyncNow = async () => {
     try {
       setPromptSyncing(true);
-      setPromptSyncMsg(null);
-      const result = await promptPathSyncAPI.syncPaths();
-      setPromptSyncMsg(s.promptSyncResult(result.imported, result.skippedUnchanged));
-      setTimeout(() => setPromptSyncMsg(null), 4000);
+      setError(null);
+      const result = await window.electronAPI?.invoke("scan:run", "all", { prompts: promptSettings, skills: skillSettings });
+      if (!result?.success) throw Error(result?.error || s.promptSyncError);
+      setReport(result.data);
     } catch (err) {
-      setPromptSyncMsg(s.promptSyncError);
-      setTimeout(() => setPromptSyncMsg(null), 4000);
-      console.error("Prompt sync failed:", err);
+      setError(err instanceof Error ? err.message : s.promptSyncError);
     } finally {
       setPromptSyncing(false);
     }
@@ -835,7 +845,7 @@ export default function Settings({
                       <h3>{user.name || user.login}</h3>
                       <span className="account-login">@{user.login}</span>
                       <span className="account-provider">
-                        {s.accountProvider}: {user.provider}
+                        {s.accountProvider}: {user.provider === "sso" ? "PromptMan SSO" : user.provider}
                       </span>
                       {user.email && (
                         <span className="account-email">{user.email}</span>
@@ -869,14 +879,14 @@ export default function Settings({
               ) : (
                 <div className="login-card">
                   <div className="login-icon">
-                    <Github size={40} />
+                    <Globe size={40} />
                   </div>
                   <h3>{s.accountLoginTitle}</h3>
                   <p>
                     {s.accountLoginDesc}
                   </p>
                   <button className="btn btn-github" onClick={onLogin}>
-                    <Github size={16} />
+                    <ExternalLink size={16} />
                     {s.accountLoginBtn}
                   </button>
                   <div className="login-hint">
@@ -974,7 +984,7 @@ export default function Settings({
                 <button
                   className="btn btn-primary"
                   onClick={handleSave}
-                  disabled={saving}
+                  disabled={saving || promptSyncing || skillSyncing}
                 >
                   {saved ? (
                     <>
@@ -1155,19 +1165,6 @@ export default function Settings({
                 <p className="settings-info-text">{s.dataDbInfoLine}</p>
               </div>
 
-              <div className="form-actions">
-                <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
-                  {saved ? (
-                    <>
-                      <Check size={16} /> {s.btnSaved}
-                    </>
-                  ) : (
-                    <>
-                      <Save size={16} /> {saving ? s.btnSaving : s.btnSave}
-                    </>
-                  )}
-                </button>
-              </div>
             </div>
           )}
 
@@ -1180,39 +1177,8 @@ export default function Settings({
               </div>
 
               <div className="settings-panel">
-                <div className="settings-group-title">
-                  <Boxes size={14} />
-                  <span>{s.skillInstallGroup}</span>
-                </div>
-                <div className="skill-install-options">
-                  <button
-                    type="button"
-                    className={`skill-install-card ${skillSettings.installMethod === "symlink" ? "active" : ""}`}
-                    onClick={() =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        skills: { ...defaultSkillSettings(), ...prev.skills, installMethod: "symlink" },
-                      }))
-                    }
-                  >
-                    <span className="skill-install-card-title">{s.skillInstallSymlink}</span>
-                    <span className="skill-install-card-desc">{s.skillInstallSymlinkDesc}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`skill-install-card ${skillSettings.installMethod === "copy" ? "active" : ""}`}
-                    onClick={() =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        skills: { ...defaultSkillSettings(), ...prev.skills, installMethod: "copy" },
-                      }))
-                    }
-                  >
-                    <span className="skill-install-card-title">{s.skillInstallCopy}</span>
-                    <span className="skill-install-card-desc">{s.skillInstallCopyDesc}</span>
-                  </button>
-                </div>
-                <p className="field-hint">{s.skillInstallHint}</p>
+                <div className="settings-group-title"><Boxes size={14} />{s.skillInstallGroup}</div>
+                <p className="settings-group-desc">{zh ? "安装到 Agent 时写入独立副本。修改技能库后需重新分发，已有文件不会自动迁移。" : "Agent installs use independent copies. Redistribute changes after editing the library. Existing files are not migrated."}</p>
               </div>
 
               <div className="settings-panel">
@@ -1311,7 +1277,7 @@ export default function Settings({
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={handleSkillSyncNow}
-                    disabled={skillSyncing}
+                    disabled={skillSyncing || promptSyncing || saving}
                   >
                     <RefreshCw size={14} className={skillSyncing ? "spin" : ""} />
                     {s.skillSyncNow}
@@ -1323,7 +1289,7 @@ export default function Settings({
               </div>
 
               <div className="form-actions">
-                <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+                <button className="btn btn-primary" onClick={handleSave} disabled={saving || promptSyncing || skillSyncing}>
                   {saved ? (
                     <>
                       <Check size={16} /> {s.btnSaved}
@@ -1344,6 +1310,36 @@ export default function Settings({
               <div className="section-header">
                 <h2>{s.promptTitle}</h2>
                 <p>{s.promptSubtitle}</p>
+              </div>
+
+              <div className="settings-panel">
+                <div style={{display:"flex", alignItems:"center", flexWrap:"wrap", gap:12, justifyContent:"space-between"}}>
+                  <button type="button" className="btn btn-primary" onClick={handlePromptSyncNow} disabled={promptSyncing || skillSyncing || saving}>
+                    <RefreshCw size={15} className={promptSyncing ? "spin" : ""} />
+                    {promptSyncing ? (zh ? "扫描中…" : "Scanning…") : s.promptSyncNow}
+                  </button>
+                  <button className="btn btn-outline" onClick={() => setActiveSection("skill")}>{zh ? "管理技能目录" : "Manage skill paths"}</button>
+                </div>
+                <p className="field-hint">{zh ? "扫描时保存当前扫描和技能设置。Agent 配置仅检查文件是否存在、可读，不上传内容。" : "Scanning saves scan and skill settings. Agent config checks are local and only verify presence and readability."}</p>
+                {report && <div role="status" style={{marginTop:18, lineHeight:1.8, fontSize:13, overflowWrap:"anywhere"}}>
+                  <strong>{zh ? "最近扫描" : "Last scan"} · {new Date(report.time).toLocaleString(zh ? "zh-CN" : "en-US")}</strong>
+                  {([["Prompt",report.prompts],["Skills",report.skills]] as const).map(([label,entry]) =>
+                    <div key={label}>{label} · {entry.error || (entry.value &&
+                      (zh ? `发现 ${entry.value.scannedFiles}，导入 ${entry.value.imported}，未变化 ${entry.value.skippedUnchanged}` :
+                      `Found ${entry.value.scannedFiles}, imported ${entry.value.imported}, unchanged ${entry.value.skippedUnchanged}`))}
+                      {!!entry.value?.errors.length && <details><summary style={{cursor:"pointer"}}>{zh ? "检查失败，请确认路径和读取权限" : "Check paths and permissions"} ({entry.value.errors.length})</summary>
+                        {entry.value.errors.map((msg,i) => <div key={i}>{msg}</div>)}</details>}
+                    </div>)}
+                  {!!report.skills.value?.removed && <div>{zh ? "已移除失效的技能索引" : "Stale skill entries removed"} · {report.skills.value.removed}</div>}
+                  {report.agents.error}
+                  {report.agents.value?.map(agent => <details key={agent.id} style={{borderTop:"1px solid var(--border-color)",padding:"8px 0"}}>
+                    <summary style={{cursor:"pointer"}}><strong>{agent.name}</strong> · {agent.installed ? (zh ? "检测到目录" : "Directory found") : (zh ? "未检测到目录" : "Directory not found")}
+                      {agent.files.length > 0 && ` · ${zh ? "可读配置" : "Readable"} ${agent.files.filter(f=>f.status==="readable").length}/${agent.files.length}`}
+                    </summary>
+                    <div>Skills · {agent.skillsDir || (zh ? "未发现目录" : "No directory found")}</div>
+                    {agent.files.map(file => <div key={file.path}>{file.kind} · {file.path} · {file.status === "readable" ? (zh ? "可读" : "Readable") : file.status === "missing" ? (zh ? "未发现" : "Missing") : (zh ? "无法读取，请检查文件权限" : "Check file permissions")}</div>)}
+                  </details>)}
+                </div>}
               </div>
 
               <div className="settings-panel">
@@ -1438,23 +1434,11 @@ export default function Settings({
                     <Plus size={14} />
                     {s.promptAddAllKnown}
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={handlePromptSyncNow}
-                    disabled={promptSyncing}
-                  >
-                    <RefreshCw size={14} className={promptSyncing ? "spin" : ""} />
-                    {s.promptSyncNow}
-                  </button>
-                  {promptSyncMsg && (
-                    <span className="skill-sync-msg">{promptSyncMsg}</span>
-                  )}
                 </div>
               </div>
 
               <div className="form-actions">
-                <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+                <button className="btn btn-primary" onClick={handleSave} disabled={saving || promptSyncing || skillSyncing}>
                   {saved ? (
                     <>
                       <Check size={16} /> {s.btnSaved}
@@ -1554,7 +1538,7 @@ export default function Settings({
               </div>
 
               <div className="form-actions">
-                <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+                <button className="btn btn-primary" onClick={handleSave} disabled={saving || promptSyncing || skillSyncing}>
                   {saved ? (
                     <>
                       <Check size={16} /> {s.btnSaved}
@@ -1744,7 +1728,7 @@ export default function Settings({
                     <button
                       className="btn btn-primary"
                       onClick={handleSave}
-                      disabled={saving}
+                      disabled={saving || promptSyncing || skillSyncing}
                     >
                       {saved ? (
                         <>
@@ -2000,7 +1984,7 @@ export default function Settings({
                 <button
                   className="btn btn-primary"
                   onClick={handleSave}
-                  disabled={saving}
+                  disabled={saving || promptSyncing || skillSyncing}
                 >
                   {saving ? (
                     <>
@@ -2256,6 +2240,9 @@ export default function Settings({
           min-height: 500px;
         }
 
+        @media (min-width: 900px) {
+          .settings-nav { position:sticky; top:12px; align-self:flex-start; max-height:calc(100vh - 90px); overflow:auto; }
+        }
         .settings-nav {
           width: 200px;
           flex-shrink: 0;

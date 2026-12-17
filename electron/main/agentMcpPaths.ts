@@ -146,6 +146,9 @@ export const MCP_TARGET_DEFINITIONS: readonly McpTargetDefinition[] = [
 
 /** 把 ~ 开头的路径解析成绝对路径 */
 export function resolveHomePath(p: string): string {
+  if (isWin && p.startsWith('~/%APPDATA%/')) {
+    return join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), p.slice('~/%APPDATA%/'.length))
+  }
   if (p.startsWith('~/')) return join(homedir(), p.slice(2))
   return p
 }

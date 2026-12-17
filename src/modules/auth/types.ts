@@ -1,4 +1,4 @@
-export type AuthProvider = "email" | "google" | "github";
+export type AuthProvider = "email" | "google" | "github" | "sso";
 
 export interface AuthUser {
   id: string | number;

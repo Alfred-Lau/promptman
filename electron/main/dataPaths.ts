@@ -34,8 +34,10 @@ export function readDataRootModeSync(): DataRootMode {
 /**
  * 实际存放数据库、配置 JSON、skills、模型缓存的根目录
  */
+// Keep all consumers on the same root as the open SQLite connection until restart.
+let activeMode: DataRootMode | undefined
 export function getDataRoot(): string {
-  const mode = readDataRootModeSync()
+  const mode = activeMode ??= readDataRootModeSync()
   if (mode === 'homeDotPromptman') {
     const root = join(app.getPath('home'), '.promptman')
     mkdirSync(root, { recursive: true })
@@ -49,10 +51,10 @@ export function getDataRoot(): string {
 export function setDataRootMode(mode: DataRootMode): void {
   const prefPath = getDataRootPreferencePath()
   mkdirSync(dirname(prefPath), { recursive: true })
-  writeFileSync(prefPath, JSON.stringify({ mode }, null, 2), 'utf-8')
   if (mode === 'homeDotPromptman') {
     mkdirSync(join(app.getPath('home'), '.promptman'), { recursive: true })
   }
+  writeFileSync(prefPath, JSON.stringify({ mode }, null, 2), 'utf-8')
 }
 
 /**
@@ -76,9 +78,10 @@ export function ensureDefaultDataRootPreference(): void {
 export function getResolvedDataPaths() {
   const electronUserData = getElectronUserDataPath()
   const home = app.getPath('home')
-  const dataRootMode = readDataRootModeSync()
   const dataRoot = getDataRoot()
+  const dataRootMode = readDataRootModeSync()
   return {
+    activeMode,
     dataRootMode,
     dataRoot,
     electronUserData,

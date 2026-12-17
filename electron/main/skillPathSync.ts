@@ -4,6 +4,7 @@
  * - 文件内容相对当前版本有变化时，新增一条版本记录并设为当前版本
  * - 支持深层嵌套目录（如 Cursor/Claude plugin cache 结构）
  */
+import { customSkillPaths } from './customAgents'
 import { createHash, randomUUID } from 'crypto'
 import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
@@ -158,7 +159,7 @@ export function collectSkillMdPaths(customScanPaths: string[], maxDepth = 1): st
  * 用于「一键添加全部内置路径」或自动扫描
  */
 export function getExistingKnownPaths(): string[] {
-  return KNOWN_PLUGIN_CACHE_PATHS
+  return [...KNOWN_PLUGIN_CACHE_PATHS, ...customSkillPaths()]
     .map(p => expandUserPath(p))
     .filter(p => existsSync(p))
 }
@@ -382,7 +383,7 @@ function readOptionalExamplesMd(skillMdPath: string): string[] | undefined {
  * 从磁盘同步设置里配置的所有扫描路径下的技能
  * 同时扫描已知 plugin cache 目录（深度 5）
  */
-export async function syncAgentSkillsFromCustomPaths(): Promise<SkillPathSyncResult> {
+export async function syncAgentSkillsFromCustomPaths(onlyRoot?: string): Promise<SkillPathSyncResult> {
   const settings = await store.getSettings()
   const paths = settings.skills?.customScanPaths ?? []
 
@@ -392,7 +393,7 @@ export async function syncAgentSkillsFromCustomPaths(): Promise<SkillPathSyncRes
     if (!root) continue
     rootDepths.set(root, Math.max(rootDepths.get(root) ?? 0, 1))
   }
-  for (const raw of KNOWN_PLUGIN_CACHE_PATHS) {
+  for (const raw of [...KNOWN_PLUGIN_CACHE_PATHS, ...customSkillPaths()]) {
     const root = resolveScanRoot(raw)
     if (!root) continue
     rootDepths.set(root, Math.max(rootDepths.get(root) ?? 0, 5))
@@ -408,8 +409,10 @@ export async function syncAgentSkillsFromCustomPaths(): Promise<SkillPathSyncRes
   const seenFiles = new Set<string>()
 
   for (const [root, maxDepth] of rootDepths) {
+    if (onlyRoot && root !== onlyRoot) continue
     const scan = tryScanRoot(root, maxDepth)
     if (scan.fatalError) {
+      if (scan.fatalError !== 'not found' || paths.some(path => resolveScanRoot(path) === root)) result.errors.push(root + ": " + scan.fatalError)
       console.warn(`[SkillPathSync] skip prune for root ${root}: ${scan.fatalError}`)
       continue
     }
@@ -428,6 +431,7 @@ export async function syncAgentSkillsFromCustomPaths(): Promise<SkillPathSyncRes
     }
 
     if (scan.nestedAccessError) {
+      result.errors.push(root + ": access error")
       console.warn(`[SkillPathSync] skip prune for root ${root}: nested access errors`)
     } else {
       result.removed += await pruneMissingSkillsUnderRoot(root)

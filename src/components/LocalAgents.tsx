@@ -17,6 +17,11 @@ export type AgentDetailTab = "check" | "overview" | "skills" | "rules" | "config
 
 const tabIcons = { cli: Terminal, overview: LayoutDashboard, check: ScanSearch, skills: Grid3x3, rules: ScrollText, config: FileCog, gateway: PlugZap };
 
+function agentStatus(agent: InstallableAgentInfo, zh: boolean, copy: { installed: string; notInstalled: string }) {
+  if (!agent.custom) return agent.installed ? copy.installed : copy.notInstalled;
+  return agent.installed ? (zh ? "已关联" : "Linked") : (zh ? "目录不可用" : "Folder unavailable");
+}
+
 function normalizePath(value: string): string {
   return value.replace(/\\/g, "/").replace(/\/$/, "");
 }
@@ -99,7 +104,7 @@ export function useLocalAgents(enabled: boolean) {
           `${agent.name} ${agent.parent} ${agent.parentPath}`.toLowerCase().includes(q),
         )
       : agents;
-    return [...filtered].sort((a, b) => Number(b.installed) - Number(a.installed));
+    return [...filtered].sort((a, b) => Number(b.installed) - Number(a.installed) || Number(!!b.custom) - Number(!!a.custom));
   }, [agents, query]);
 
   const selected = agents.find((agent) => agent.id === selectedId) ?? null;
@@ -143,7 +148,7 @@ export function AgentCards({
   mcpActive?: boolean;
   onOpenMcp?: () => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const copy = t.localAgents;
   return (
     <div className="agent-list">
@@ -196,7 +201,7 @@ export function AgentCards({
             </span>
             <span className="agent-copy">
               <strong>{agent.name}</strong>
-              <small>{agent.installed ? copy.installed : copy.notInstalled}</small>
+              <small>{agent.custom && (locale === "zh" ? "自定义 · " : "Custom · ")}{agentStatus(agent, locale === "zh", copy)}</small>
               <small className="agent-path">{agent.parent}</small>
             </span>
           </button>
@@ -294,6 +299,7 @@ export function AgentDetail({
   onTab,
   onOpenSkill,
   onInstalled,
+  onEdit,
 }: {
   agent: InstallableAgentInfo | null;
   skills: IndexedSkill[];
@@ -301,9 +307,10 @@ export function AgentDetail({
   onTab: (tab: AgentDetailTab) => void;
   onOpenSkill: (skillId: string) => void;
   onInstalled: () => void;
+  onEdit: () => void;
 }) {
   const { t, locale } = useLocale();
-  const tab = requestedTab === "check" && !["claude", "codex"].includes(agent?.id ?? "") ? "overview" : requestedTab;
+  const tab = agent?.custom && ["gateway","cli"].includes(requestedTab) ? "overview" : requestedTab === "check" && !["claude", "codex"].includes(agent?.id ?? "") ? "overview" : requestedTab;
   const copy = t.localAgents;
   const [copied, setCopied] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -628,11 +635,12 @@ export function AgentDetail({
         <div className="agent-detail-title">
           <h2>{agent.name}</h2>
           <p>
-            {agent.installed ? copy.installed : copy.notInstalled}
+            {agentStatus(agent, locale === "zh", copy)}
             {agent.installed ? " · " : ""}{agent.installed ? copy.skillCount(owned.length) : ""}
           </p>
         </div>
         <div className="agent-detail-actions">
+          {agent.custom && <button type="button" onClick={onEdit}><PencilLine size={14}/>{locale === "zh" ? "编辑 Agent" : "Edit agent"}</button>}
           <button type="button" onClick={() => void copyPath(agent.parentPath)}>
             <Copy size={14} />
             {copied ? copy.copied : copy.copyPath}
@@ -653,7 +661,7 @@ export function AgentDetail({
         button.focus();
         button.click();
       }}>
-        {(["overview", "check","skills", "rules", "config", "gateway", "cli"] as const).filter(i=>i!=="check"||["claude","codex"].includes(agent.id)).map((item) => { const Icon=tabIcons[item]; return (
+        {(["overview", "check","skills", "rules", "config", "gateway", "cli"] as const).filter(i=>agent.custom ? !["gateway","cli","check"].includes(i) : i!=="check"||["claude","codex"].includes(agent.id)).map((item) => { const Icon=tabIcons[item]; return (
           <button
             key={item}
             type="button"
@@ -684,8 +692,11 @@ export function AgentDetail({
             <div className={`ov-status ${agent.installed ? "is-ok" : "is-off"}`}>
               <span className="ov-status-dot" aria-hidden />
               <div className="ov-status-text">
-                <strong>{agent.installed ? copy.installed : copy.notInstalled}</strong>
-                <small>{agent.installed ? copy.installedHint : copy.notInstalledHint}</small>
+                <strong>{agentStatus(agent, locale === "zh", copy)}</strong>
+                <small>{agent.custom ? (agent.installed
+                  ? (locale === "zh" ? "已关联本地配置目录。实际使用情况以技能调用记录为准。" : "Linked to a local configuration folder. Skill usage depends on reported calls.")
+                  : (locale === "zh" ? "请在「编辑 Agent」中重新选择配置目录。" : "Choose a new directory in Edit agent."))
+                  : agent.installed ? copy.installedHint : copy.notInstalledHint}</small>
               </div>
             </div>
 
@@ -700,11 +711,15 @@ export function AgentDetail({
                 <span className="ov-metric-value">{rulesFiles.length}</span>
                 <span className="ov-metric-label">{copy.rules}</span>
               </button>
-              <button type="button" className="ov-metric" onClick={() => onTab("gateway")}>
+              {agent.custom ? <button type="button" className="ov-metric" onClick={() => onTab("config")}>
+                <span className="ov-metric-icon"><FileCog size={15} /></span>
+                <span className="ov-metric-value">{configFiles.length}</span>
+                <span className="ov-metric-label">{copy.config}</span>
+              </button> : <button type="button" className="ov-metric" onClick={() => onTab("gateway")}>
                 <span className="ov-metric-icon"><Plug size={15} /></span>
                 <span className="ov-metric-value is-text">{gwSummary?.enabled ? copy.gwConnected : copy.gatewayNotReady}</span>
                 <span className="ov-metric-label">{copy.gateway}</span>
-              </button>
+              </button>}
             </div>
 
             <div className="ov-paths">
@@ -725,7 +740,7 @@ export function AgentDetail({
                     {agent.skillsDirExists ? copy.present : copy.missing}
                   </span>
                 </div>
-                <button type="button" className="ov-path-action" onClick={() => void openPath(agent.parentPath)} disabled={!agent.installed}>
+                <button type="button" className="ov-path-action" onClick={() => void openPath(agent.skillsPath)} disabled={!agent.skillsDirExists}>
                   <FolderOpen size={13} />
                   {copy.openFolder}
                 </button>

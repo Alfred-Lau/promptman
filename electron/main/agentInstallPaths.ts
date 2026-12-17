@@ -6,6 +6,7 @@
  *   skills 目录下（例如 ~/.claude/skills, ~/.cursor/skills）。
  * - 同时返回该 Agent 在当前机器上是否已安装（通过判断父目录是否存在）。
  */
+import { customAgentDefinitions } from './customAgents'
 import { existsSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
@@ -23,6 +24,8 @@ export interface AgentConfigFileInfo extends AgentConfigFileDefinition {
 }
 
 export interface InstallableAgentDefinition {
+  custom?: boolean
+  available?: boolean
   /** 稳定 ID，供前端选择使用 */
   id: string
   /** 展示名称 */
@@ -122,7 +125,7 @@ function describeAgent(def: InstallableAgentDefinition): InstallableAgentInfo {
     configFiles,
     parentPath,
     skillsPath,
-    installed: existsSync(parentPath),
+    installed: def.available ?? existsSync(parentPath),
     skillsDirExists: existsSync(skillsPath),
   }
 }
@@ -137,14 +140,14 @@ function expandUserPath(p: string): string {
  * 返回所有已知 Agent 的安装信息（包含是否已安装的判定）
  */
 export function listInstallableAgents(): InstallableAgentInfo[] {
-  return INSTALLABLE_AGENT_DEFINITIONS.map((def) => describeAgent(def))
+  return [...INSTALLABLE_AGENT_DEFINITIONS, ...customAgentDefinitions()].map(describeAgent)
 }
 
 /**
  * 根据 agent id 查询单个 Agent 的安装信息。未找到返回 null。
  */
 export function getInstallableAgent(agentId: string): InstallableAgentInfo | null {
-  const def = INSTALLABLE_AGENT_DEFINITIONS.find((d) => d.id === agentId)
-  if (!def) return null
+  const def = (agentId.startsWith('custom-') ? customAgentDefinitions() : INSTALLABLE_AGENT_DEFINITIONS).find((d) => d.id === agentId)
+  if (!def || def.available === false) return null
   return describeAgent(def)
 }

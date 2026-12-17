@@ -18,8 +18,8 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import { getDataRoot, ensureDefaultDataRootPreference } from './dataPaths'
 import { store } from './store'
-import { syncAgentSkillsFromCustomPaths } from './skillPathSync'
-import { syncPromptsFromCustomPaths } from './promptPathSync'
+import { loadCustomAgents } from './customAgents'
+import { scanClient } from './clientScan'
 import { startSkillWatcher, stopSkillWatcher } from './skillWatcher'
 
 // 处理应用生命周期
@@ -27,6 +27,7 @@ let mainWindow: BrowserWindow | null = null
 
 /** 启动时从设置中的自定义路径同步入库的 Agent Skill 条数（计入列表刷新） */
 let startupPathSyncImported = 0
+let startupPromptSyncImported = 0
 
 function initializeApp() {
   // 设置 IPC 处理器
@@ -34,13 +35,13 @@ function initializeApp() {
 
   // 注册查询启动导入状态的 IPC handler（保留自定义路径同步导入的刷新通知）
   ipcMain.handle('default-data:check', () => {
-    if (startupPathSyncImported === 0) {
+    if (startupPathSyncImported === 0 && startupPromptSyncImported === 0) {
       return { success: true, data: null }
     }
     return {
       success: true,
       data: {
-        prompts: 0,
+        prompts: startupPromptSyncImported,
         skills: startupPathSyncImported,
         subAgents: 0,
       },
@@ -50,6 +51,7 @@ function initializeApp() {
   // 创建窗口
   app.whenReady().then(async () => {
     ensureDefaultDataRootPreference()
+    loadCustomAgents(getDataRoot())
     // 初始化 SQLite 数据库（同步建表，嵌入式无连接延迟）
     const notice = versionNotice(app.getPath('userData'), app.getVersion(), existsSync(join(getDataRoot(), 'promptman.db')))
     ipcMain.handle('app:versionNotice', (event, seen?: string) => {
@@ -101,28 +103,18 @@ function initializeApp() {
     })
 
     try {
-      const pathSync = await syncAgentSkillsFromCustomPaths()
-      startupPathSyncImported = pathSync.imported
+      if ((await store.getSettings()).prompts?.autoScanOnStartup !== false) {
+        const report = await scanClient()
+        startupPathSyncImported = report.skills.value?.imported ?? 0
+        startupPromptSyncImported = report.prompts.value?.imported ?? 0
+      }
     } catch (err) {
-      console.warn('[SkillPathSync] Startup sync failed:', err)
+      console.warn('[Scan] Startup scan failed:', err)
     }
-
-    // 启动同步成功后开启外部目录实时监听（失败仅告警，不阻塞启动）
     try {
       await startSkillWatcher()
     } catch (err) {
       console.warn('[SkillWatcher] Start failed:', err)
-    }
-
-    let startupPromptSyncImported = 0
-    try {
-      const settings = await store.getSettings()
-      if (settings.prompts?.autoScanOnStartup !== false) {
-        const promptSync = await syncPromptsFromCustomPaths()
-        startupPromptSyncImported = promptSync.imported
-      }
-    } catch (err) {
-      console.warn('[PromptPathSync] Startup sync failed:', err)
     }
 
     try {

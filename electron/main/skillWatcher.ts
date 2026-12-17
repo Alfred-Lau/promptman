@@ -39,6 +39,7 @@ async function collectWatchDirs(): Promise<string[]> {
   }
   try {
     const settings = await store.getSettings()
+    if (settings.skills?.watchExternalFolders === false) return []
     for (const raw of settings.skills?.customScanPaths ?? []) {
       const expanded = expandUserPath(raw)
       if (expanded) dirs.add(expanded)

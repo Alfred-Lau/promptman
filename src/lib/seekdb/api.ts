@@ -1406,6 +1406,7 @@ export interface AgentConfigFileInfo {
 }
 
 export interface InstallableAgentInfo {
+  custom?: boolean
   id: string
   name: string
   parent: string
