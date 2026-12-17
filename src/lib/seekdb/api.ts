@@ -995,10 +995,10 @@ export const agentSkillAPI = {
     return result.data
   },
 
-  async listInstallableAgents(): Promise<InstallableAgentInfo[]> {
+  async listInstallableAgents(includeConfig = false): Promise<InstallableAgentInfo[]> {
     checkElectron()
     const result = await getElectronAPI().invoke(
-      'skill:listInstallableAgents',
+      'skill:listInstallableAgents', includeConfig,
     ) as ApiResponse<InstallableAgentInfo[]>
     if (!result.success) {
       throw new Error(result.error || '获取 Agent 列表失败')

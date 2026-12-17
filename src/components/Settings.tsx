@@ -151,6 +151,7 @@ export type SettingsNavSection =
   | "ai";
 
 interface SettingsProps {
+  onViewScanResults: (target: "agents" | "skills") => void;
   user: GitHubUser | null;
   onLogin: () => void;
   onLogout: () => void;
@@ -159,6 +160,7 @@ interface SettingsProps {
 }
 
 export default function Settings({
+  onViewScanResults,
   user,
   onLogin,
   onLogout,
@@ -1331,6 +1333,10 @@ export default function Settings({
                         {entry.value.errors.map((msg,i) => <div key={i}>{msg}</div>)}</details>}
                     </div>)}
                   {!!report.skills.value?.removed && <div>{zh ? "已移除失效的技能索引" : "Stale skill entries removed"} · {report.skills.value.removed}</div>}
+                  <div style={{display:"flex",gap:8,margin:"12px 0",flexWrap:"wrap"}}>
+                    <button className="btn btn-outline btn-sm" onClick={()=>onViewScanResults("skills")}>{zh ? "查看全部技能" : "View all skills"}</button>
+                    <button className="btn btn-outline btn-sm" onClick={()=>onViewScanResults("agents")}>{zh ? "查看 Agent" : "View agents"}</button>
+                  </div>
                   {report.agents.error}
                   {report.agents.value?.map(agent => <details key={agent.id} style={{borderTop:"1px solid var(--border-color)",padding:"8px 0"}}>
                     <summary style={{cursor:"pointer"}}><strong>{agent.name}</strong> · {agent.installed ? (zh ? "检测到目录" : "Directory found") : (zh ? "未检测到目录" : "Directory not found")}

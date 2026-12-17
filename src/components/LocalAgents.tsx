@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRef, useCallback, useEffect, useMemo, useState } from "react";
 import CliPanel from "./CliPanel";
 import { Terminal, LayoutDashboard, ScanSearch, FileCog, ScrollText, Copy, FolderOpen, ShieldCheck, PencilLine, Activity, Coins, PlugZap, Grid3x3, Plug } from "lucide-react";
 import CapabilityPanel from "./CapabilityPanel";
@@ -30,7 +30,11 @@ export function skillBelongsToAgent(sourcePath: string | null | undefined, agent
   if (!sourcePath) return false;
   const src = normalizePath(sourcePath);
   const root = normalizePath(agent.skillsPath);
-  return src === root || src.startsWith(`${root}/`);
+  if (src === root || src.startsWith(`${root}/`)) return true;
+  // Plugin cache files are indexed for this host, but do not imply installation or use.
+  return ["claude", "cursor"].includes(agent.id) &&
+    src.startsWith(`${normalizePath(agent.parentPath)}/plugins/cache/`);
+
 }
 
 function asSkill(row: unknown): AgentSkillMetadata | null {
@@ -46,7 +50,8 @@ function isVirtualSelection(id: string | null): boolean {
   return !!id && id.startsWith("__");
 }
 
-export function useLocalAgents(enabled: boolean) {
+export function useLocalAgents(enabled: boolean, refreshKey: number) {
+  const generation = useRef(0);
   const [agents, setAgents] = useState<InstallableAgentInfo[]>([]);
   const [skills, setSkills] = useState<IndexedSkill[]>([]);
   const [loading, setLoading] = useState(false);
@@ -62,27 +67,29 @@ export function useLocalAgents(enabled: boolean) {
       setSkills([]);
       return;
     }
+    const request = ++generation.current;
     setLoading(true);
     setDesktopOnly(false);
     try {
       const [agentRows, skillRows] = await Promise.all([
-        agentSkillAPI.listInstallableAgents(),
+        agentSkillAPI.listInstallableAgents(true),
         agentSkillAPI.getCurrent(),
       ]);
+      if (request !== generation.current) return;
       setAgents(agentRows);
       setSkills(skillRows.ids.flatMap((id, index) => {
         const skill = asSkill(skillRows.metadatas[index]);
         return skill ? [{ ...skill, id }] : [];
       }));
     } finally {
-      setLoading(false);
+      if (request === generation.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (!enabled) return;
     void refresh();
-  }, [enabled, refresh]);
+  }, [enabled, refresh, refreshKey]);
 
   useEffect(() => {
     const onDistributionChange = () => { if (enabled) void refresh(); };
@@ -410,7 +417,7 @@ export function AgentDetail({
   const owned = agent ? skills.filter((skill) => skillBelongsToAgent(skill.sourcePath, agent)) : [];
   const matchesSkill = (skill: IndexedSkill) => [skill.name,skill.sourcePath].some(value=>value?.toLowerCase().includes(skillQuery.trim().toLowerCase()));
   const librarySkills = agent
-    ? skills.filter((skill) => !skillBelongsToAgent(skill.sourcePath, agent))
+    ? skills.filter((skill) => !skill.sourcePath || !normalizePath(skill.sourcePath).startsWith(normalizePath(agent.skillsPath) + "/"))
     : [];
   const rulesFiles = agent ? (agent.configFiles ?? []).filter((f) => isRulesFile(f.label)) : [];
   const configFiles = agent ? (agent.configFiles ?? []) : [];
@@ -421,11 +428,18 @@ export function AgentDetail({
     setPickerOpen(false); setSkillQuery(""); setInstallMessage(null);
     setCfgOpen(null); setCfgData(null); setCfgEditing(false); setCfgMsg(null); setCfgBackup(null); setConfirmSkill(null);
     setRuleOpen(null); setRuleData(null); setRuleDraft(""); setRuleDirty(false); setRuleBackups([]); setRuleMsg(null); setRuleBackup(null);
-    if (agent) {
-      void loadRuleList(agent.id);
-    }
+
     void loadGateway();
   }, [agent?.id]);
+
+  useEffect(() => {
+    if (!agent) return;
+    let live = true;
+    ruleFileAPI.listRules(agent.id).then(files => {
+      if (live) setRuleFiles(files);
+    }).catch(() => { if (live) setRuleFiles([]); });
+    return () => { live = false; };
+  }, [agent]);
 
   // 切到网关 tab 时刷新计量数据（网关开关/流量变化后能即时看到）
   useEffect(() => {
@@ -787,7 +801,7 @@ export function AgentDetail({
                     <button type="button" className="agent-file-row" onClick={() => onOpenSkill(skill.id)}>
                       <span className="file-glyph"><Grid3x3 size={14} /></span>
                       <span className="agent-file-main">
-                        <strong>{skill.name}</strong>
+                        <strong>{skill.name}{skill.sourcePath && !normalizePath(skill.sourcePath).startsWith(normalizePath(agent.skillsPath) + "/") && (locale === "zh" ? " · 插件缓存" : " · Plugin cache")}</strong>
                         <small title={skill.sourcePath ?? undefined}>{skill.sourcePath}</small>
                       </span>
                       <span className="agent-file-action">{copy.openSkill}</span>

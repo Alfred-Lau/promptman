@@ -482,6 +482,8 @@ export default function Home() {
     const handleDefaultDataSeeded = (result: { prompts: number; skills: number; subAgents: number }) => {
       doRefresh(result);
     };
+    const onScanCompleted = () => setListRefreshKey(prev => prev + 1);
+    window.electronAPI.on("scan:completed", onScanCompleted);
     window.electronAPI.on("default-data:seeded", handleDefaultDataSeeded);
 
     // 方式2：主动查询 seed 状态（seed 在窗口加载前完成时）
@@ -494,6 +496,7 @@ export default function Home() {
     });
 
     return () => {
+      window.electronAPI.removeListener("scan:completed", onScanCompleted);
       window.electronAPI.removeListener("default-data:seeded", handleDefaultDataSeeded);
     };
   }, []);
@@ -783,7 +786,7 @@ export default function Home() {
     setListRefreshKey(prev => prev + 1);
   };
 
-  const localAgents = useLocalAgents(activeTab === "agents");
+  const localAgents = useLocalAgents(viewMode === "agents", listRefreshKey);
   const [registration, setRegistration] = useState<"add" | "edit" | null>(null);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [generateType, setGenerateType] = useState<"auto" | "prompt" | "skill">("prompt");
@@ -1427,6 +1430,18 @@ export default function Home() {
               user={currentUser}
               onLogin={handleOpenLoginPage}
               onLogout={handleLogout}
+              onViewScanResults={(target) => {
+                if (target === "skills") {
+                  setSkillsSearch("");
+                  setSelectedLibraryId(null);
+                  setSelectedTagIds([]);
+                } else {
+                  localAgents.setQuery("");
+                  localAgents.setSelectedId(null);
+                  localAgents.setTab("overview");
+                }
+                handleTabChange(target);
+              }}
               initialSection={settingsInitialSection}
             />
           )}

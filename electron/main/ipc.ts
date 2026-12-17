@@ -5,7 +5,7 @@ import { repairCli } from "./cliAuth";
 import { getApiBaseUrl } from "./prompthub/endpoint";
 import { setupEndpointIPC } from "./endpoints/ipc";
 import { saveCustomAgent, removeCustomAgent } from "./customAgents";
-import { scanClient, lastScan } from "./clientScan";
+import { scanClient, lastScan, localAgentInventory } from "./clientScan";
 import { desktopSso } from "./desktopSso";
 import { saveWebsiteSession } from "./auth";
 import { ipcMain, BrowserWindow, dialog, app, shell, Notification } from "electron";
@@ -46,7 +46,7 @@ import type { FetchOptions } from "./marketRegistry";
 import { installSkill, uninstallSkill, listInstalledSkills, scanInstalledSkills } from "./cliRunner";
 import type { InstallOptions } from "./cliRunner";
 import { getExtensionServerInfo } from "./extensionServer";
-import { syncAgentSkillsFromCustomPaths, getExistingKnownPaths, rewriteSkillMdOnDisk, deleteSkillMdOnDisk, persistAgentSkillEmbeddingVersion } from "./skillPathSync";
+import { skillScanEvents, syncAgentSkillsFromCustomPaths, getExistingKnownPaths, rewriteSkillMdOnDisk, deleteSkillMdOnDisk, persistAgentSkillEmbeddingVersion } from "./skillPathSync";
 import { startSkillWatcher } from "./skillWatcher";
 import {
   listInstallableAgents,
@@ -259,6 +259,10 @@ async function promptHubIpcErrorMessage(error: unknown, fallback: string): Promi
 }
 
 export function setupIPC(): void {
+  skillScanEvents.on("complete", () => {
+    const win = getMainWindow();
+    if (win && !win.isDestroyed()) win.webContents.send("scan:completed");
+  });
   setupEndpointIPC();
   ipcMain.handle("cli:manage", async (event, agent: string, action: string) => {
     if (event.senderFrame !== event.sender.mainFrame) throw new Error("Invalid frame");
@@ -1744,8 +1748,6 @@ export function setupIPC(): void {
       const agent = id && getInstallableAgent(id);
       if (agent && agent.skillsDirExists) {
         const skills = await syncAgentSkillsFromCustomPaths(agent.skillsPath);
-        const changes = skills.imported + skills.removed;
-        if (changes) event.sender.send("default-data:seeded", { prompts: 0, skills: changes, subAgents: 0 });
         return { success: true, id, warning: skills.errors.length > 0 };
       }
       return { success: true, id };
@@ -1754,9 +1756,9 @@ export function setupIPC(): void {
     }
   });
 
-  ipcMain.handle("skill:listInstallableAgents", async () => {
+  ipcMain.handle("skill:listInstallableAgents", async (_event, includeConfig = false) => {
     try {
-      const agents = listInstallableAgents();
+      const agents = includeConfig ? await localAgentInventory() : listInstallableAgents();
       return { success: true, data: agents };
     } catch (error) {
       return {
@@ -3315,9 +3317,8 @@ export function setupIPC(): void {
       await startSkillWatcher();
       const report = scope === "all" ? await scanClient() : null;
       const skills = report ? report.skills.value : await syncAgentSkillsFromCustomPaths();
-      const changes = (skills?.imported ?? 0) + (skills?.removed ?? 0);
-      const prompts = report?.prompts.value?.imported ?? 0;
-      if (changes || prompts) getMainWindow()?.webContents.send("default-data:seeded", { prompts, skills: changes, subAgents: 0 });
+      // A failed skill scan may still have refreshed prompts and Agent configs.
+      if (report?.skills.error) _event.sender.send("scan:completed");
       return { success: true, data: report ?? skills };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -3340,15 +3341,7 @@ export function setupIPC(): void {
             JSON.stringify(settings.skills.customScanPaths) !== JSON.stringify(prevSettings.skills?.customScanPaths))) {
           try {
             await startSkillWatcher();
-            const sr = await syncAgentSkillsFromCustomPaths();
-            const win = getMainWindow();
-            if (win && !win.isDestroyed() && sr.imported > 0) {
-              win.webContents.send("default-data:seeded", {
-                prompts: 0,
-                skills: sr.imported,
-                subAgents: 0,
-              });
-            }
+            await syncAgentSkillsFromCustomPaths();
           } catch (e) {
             console.warn("[SkillPathSync] After settings update:", e);
           }
@@ -3382,14 +3375,6 @@ export function setupIPC(): void {
   ipcMain.handle("skills:syncPaths", async () => {
     try {
       const result = await syncAgentSkillsFromCustomPaths();
-      const win = getMainWindow();
-      if (win && !win.isDestroyed() && result.imported > 0) {
-        win.webContents.send("default-data:seeded", {
-          prompts: 0,
-          skills: result.imported,
-          subAgents: 0,
-        });
-      }
       return { success: true, data: result };
     } catch (error) {
       return {

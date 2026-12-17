@@ -4,6 +4,7 @@
  * - 文件内容相对当前版本有变化时，新增一条版本记录并设为当前版本
  * - 支持深层嵌套目录（如 Cursor/Claude plugin cache 结构）
  */
+import { EventEmitter } from 'node:events'
 import { customSkillPaths } from './customAgents'
 import { createHash, randomUUID } from 'crypto'
 import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'fs'
@@ -45,6 +46,9 @@ const KNOWN_PLUGIN_CACHE_PATHS = [
   '~/.codex/skills',
   '~/.devin/skills',
 ] as const
+
+// Refresh consumers even when every SKILL.md was unchanged (e.g. config-only edits).
+export const skillScanEvents = new EventEmitter()
 
 export interface SkillPathSyncResult {
   scannedFiles: number
@@ -446,6 +450,7 @@ export async function syncAgentSkillsFromCustomPaths(onlyRoot?: string): Promise
 
   // 存量重嵌：不 await，避免卡住启动/同步路径
   void maybeReindexAgentSkillEmbeddings()
+  skillScanEvents.emit('complete', result)
 
   return result
 }
@@ -530,6 +535,12 @@ async function importSkillMdFile(skillMdPath: string, result: SkillPathSyncResul
         samePlatforms &&
         sameVersionLabel
       ) {
+        // The stable skill ID is derived from this exact path. Older imports may
+        // lack the association, even though their content is already current.
+        if (full.sourcePath !== skillMdPath) {
+          getDB().prepare('UPDATE agent_skills SET source_path = ? WHERE id = ? AND skill_id = ?')
+            .run(skillMdPath, current.id, skillId)
+        }
         result.skippedUnchanged++
         return
       }
