@@ -1,13 +1,13 @@
 {
-  "version": "0.2.4",
+  "version": "0.2.5",
   "zh": [
-    ["扫描合并到一个入口", "「扫描」页一次导入本机 Prompt 和技能，并检查 Agent 目录、规则、配置文件和 MCP；开启启动扫描后会在启动时自动执行。"],
-    ["可以登记自己的 Agent", "Agent 列表支持手动导入、编辑和移除自定义 Agent，指定名称和配置目录后，同样参与扫描与安装。"],
-    ["通过官网登录", "登录改为在系统浏览器授权 prompt.solokit.run，授权后同步云端数据；本地功能不登录也能继续用。"]
+    ["扫描后列表立即刷新", "即使这次扫描没有新内容，Agent 和技能列表也会刷新，不再停留在旧数据上。"],
+    ["恢复技能来源路径", "Agent 详情里重新显示每个技能的来源目录，一眼看清它来自哪里。"],
+    ["插件缓存不再算作已安装", "Claude / Cursor 插件缓存里的技能不再被当作已安装或已使用，归属统计更准确。"]
   ],
   "en": [
-    ["One place to scan", "The Scan page imports local prompts and skills in one go and checks agent folders, rules, configuration and MCP. Turn on startup scanning to run it automatically."],
-    ["Register your own agents", "Import, edit and remove custom agents by name and config folder. Once registered they take part in scanning and installation like built-in ones."],
-    ["Sign in through the website", "Signing in now authorizes your prompt.solokit.run browser session to sync cloud data. Local features keep working without an account."]
+    ["Lists refresh after every scan", "Even when a scan finds nothing new, the Agent and Skills lists now refresh instead of showing stale data."],
+    ["Skill source paths are back", "Agent details show where each skill comes from again, so you can tell which folder it lives in."],
+    ["Plugin cache is not an install", "Skills sitting in the Claude / Cursor plugin cache no longer count as installed or used, so ownership totals stay accurate."]
   ]
 }
