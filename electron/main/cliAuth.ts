@@ -20,7 +20,7 @@ import {
   writeFileSync,
 } from 'fs'
 import { homedir } from 'os'
-import { join } from 'path'
+import { join, dirname } from 'path'
 
 /** CLI token 固定路径(不随 dataRoot 偏好变化,CLI 侧按同一路径读取) */
 export const TOKEN_PATH = join(homedir(), '.promptman', 'cli-token')
@@ -82,7 +82,7 @@ export function isValidBearerToken(authHeader: string | undefined): boolean {
 
 const CLI_LINK_DIR = join(homedir(), '.local', 'bin')
 /** ~/.local/bin/promptman 软链目标路径(用户可直接敲 promptman) */
-export const CLI_LINK_PATH = join(CLI_LINK_DIR, 'promptman')
+export const CLI_LINK_PATH = join(CLI_LINK_DIR, process.platform === 'win32' ? 'promptman.cmd' : 'promptman')
 
 /**
  * 尽量确保 ~/.local/bin/promptman 软链指向随 app 分发的 CLI:
@@ -90,17 +90,44 @@ export const CLI_LINK_PATH = join(CLI_LINK_DIR, 'promptman')
  * - 开发态:        app.getAppPath()/cli/promptman.js(仓库根)
  * 所有失败路径只 console.warn / 打印提示,不抛错、不阻塞启动。
  */
-export function ensureCliSymlink(): void {
-  if (process.platform === 'win32') {
-    // Windows 上创建软链需管理员/开发者模式,且通常用 .exe/.cmd;跳过并提示
-    console.log('[Cli] Windows 跳过 ~/.local/bin/promptman 软链(可用打包资源内的 cli/promptman.js 或自行配置别名)')
-    return
-  }
-
-  const target = app.getAppPath().endsWith('.asar')
+export function cliScriptPath() {
+  return app.getAppPath().endsWith('.asar')
     ? join(process.resourcesPath, 'cli', 'promptman.js')
     : join(app.getAppPath(), 'cli', 'promptman.js')
+}
 
+function windowsLauncher() {
+  const target = cliScriptPath()
+  if (/[%"\r\n]/.test(target)) throw new Error('Unsupported CLI path')
+  return '@echo off\r\nnode "' + target + '" %*\r\n'
+}
+
+export function cliLinkReady() {
+  try {
+    const stat = lstatSync(CLI_LINK_PATH)
+    if (process.platform === 'win32') return stat.isFile() && readFileSync(CLI_LINK_PATH, 'utf8') === windowsLauncher()
+    return stat.isSymbolicLink() && readlinkSync(CLI_LINK_PATH) === cliScriptPath() &&
+      !!(lstatSync(cliScriptPath()).mode & 0o111)
+  } catch { return false }
+}
+
+export function repairCli() {
+  const file = lstatSync(TOKEN_PATH, { throwIfNoEntry: false })
+  if (file && (!file.isFile() || file.nlink !== 1)) throw new Error('Unsafe CLI token path')
+  if (file && !readFileSync(TOKEN_PATH, 'utf8').trim()) {
+    writeFileSync(TOKEN_PATH, randomBytes(32).toString('base64url'))
+  }
+  ensureCliToken()
+  if (process.platform !== 'win32') chmodSync(TOKEN_PATH, 0o600)
+  if (process.platform === 'win32') {
+    mkdirSync(dirname(CLI_LINK_PATH), { recursive: true })
+    if (!cliLinkReady()) writeFileSync(CLI_LINK_PATH, windowsLauncher(), { flag: 'wx' })
+  } else ensureCliSymlink()
+}
+
+export function ensureCliSymlink(): void {
+  if (process.platform === 'win32') return
+  const target = cliScriptPath()
   if (!existsSync(target)) {
     console.warn(`[Cli] CLI 源文件不存在,跳过软链: ${target}`)
     return
@@ -118,7 +145,8 @@ export function ensureCliSymlink(): void {
   try {
     const st = lstatSync(CLI_LINK_PATH)
     if (st.isSymbolicLink()) {
-      if (readlinkSync(CLI_LINK_PATH) === target) return // 已指向正确目标
+      const previous = readlinkSync(CLI_LINK_PATH)
+      if (previous === target || !previous.endsWith('/cli/promptman.js')) return
       rmSync(CLI_LINK_PATH) // 指向过期目标,重建
     } else {
       console.warn(`[Cli] ${CLI_LINK_PATH} 已存在且不是符号链接,为不覆盖用户文件已跳过(如需可手动删除后重启)`)

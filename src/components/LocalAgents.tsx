@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { LayoutDashboard, ScanSearch, FileCog, ScrollText, Copy, FolderOpen, ShieldCheck, PencilLine, Activity, Coins, PlugZap, Grid3x3, Plug } from "lucide-react";
+import CliPanel from "./CliPanel";
+import { Terminal, LayoutDashboard, ScanSearch, FileCog, ScrollText, Copy, FolderOpen, ShieldCheck, PencilLine, Activity, Coins, PlugZap, Grid3x3, Plug } from "lucide-react";
 import CapabilityPanel from "./CapabilityPanel";
 import AgentIcon, { agentIconColorClass, isKnownAgentIcon } from "@/components/AgentIcon";
 import { useLocale } from "@/lib/i18n";
@@ -12,9 +13,9 @@ import { formatUsd } from "@/lib/usd";
 
 type IndexedSkill = AgentSkillMetadata & { id: string };
 
-export type AgentDetailTab = "check" | "overview" | "skills" | "rules" | "config" | "gateway";
+export type AgentDetailTab = "check" | "overview" | "skills" | "rules" | "config" | "gateway" | "cli";
 
-const tabIcons = { overview: LayoutDashboard, check: ScanSearch, skills: Grid3x3, rules: ScrollText, config: FileCog, gateway: PlugZap };
+const tabIcons = { cli: Terminal, overview: LayoutDashboard, check: ScanSearch, skills: Grid3x3, rules: ScrollText, config: FileCog, gateway: PlugZap };
 
 function normalizePath(value: string): string {
   return value.replace(/\\/g, "/").replace(/\/$/, "");
@@ -652,7 +653,7 @@ export function AgentDetail({
         button.focus();
         button.click();
       }}>
-        {(["overview", "check","skills", "rules", "config", "gateway"] as const).filter(i=>i!=="check"||["claude","codex"].includes(agent.id)).map((item) => { const Icon=tabIcons[item]; return (
+        {(["overview", "check","skills", "rules", "config", "gateway", "cli"] as const).filter(i=>i!=="check"||["claude","codex"].includes(agent.id)).map((item) => { const Icon=tabIcons[item]; return (
           <button
             key={item}
             type="button"
@@ -665,7 +666,7 @@ export function AgentDetail({
             onClick={() => onTab(item)}
           >
             <Icon size={15} aria-hidden />
-            {item==="check"?(locale==="zh"?"能力检查":"Capabilities"):item === "overview" ? copy.overview
+            {item==="cli"?"CLI":item==="check"?(locale==="zh"?"能力检查":"Capabilities"):item === "overview" ? copy.overview
               : item === "skills" ? copy.skills
               : item === "rules" ? copy.rules
               : item === "config" ? copy.config
@@ -676,6 +677,7 @@ export function AgentDetail({
       <div key={agent.id+tab} className="agent-detail-body" role="tabpanel" id="agent-panel" aria-labelledby={`agent-tab-${tab}`}>
         {actionError && <p className="agent-error">{actionError}</p>}
 
+        {tab==="cli" && <CliPanel key={agent.id} agent={agent.id} name={agent.name} zh={locale==="zh"}/>}
         {tab==="check"&&<CapabilityPanel key={agent.id} agent={agent.id} skills={skills}/>}
         {tab === "overview" && (
           <div className="agent-panel agent-overview">
@@ -1315,7 +1317,7 @@ export function AgentDetail({
         .agent-detail-body .empty-block {color:var(--pm-muted);border:0;flex:1}
         .agent-detail-body .ov-metric-label, .agent-detail-body .ov-metric-value.is-text, .agent-detail-body .gw-stat-text span, .agent-detail-body .cfg-list-head h4 {color:var(--pm-muted)}
         @container (max-width:640px){
-          .agent-tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-inline:12px}
+          .agent-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-inline:12px}
           .agent-tabs button {padding:0 3px;gap:4px;font-size:12px}
           .agent-detail-head {padding:14px 14px 6px}
         }

@@ -1,3 +1,6 @@
+import { cliStatus, managePromptmanSkill } from "./cliManager";
+import { setCliWriteAccess } from "./cliAccess";
+import { repairCli } from "./cliAuth";
 import { getApiBaseUrl } from "./prompthub/endpoint";
 import { setupEndpointIPC } from "./endpoints/ipc";
 import { ipcMain, BrowserWindow, dialog, app, shell, Notification } from "electron";
@@ -252,6 +255,27 @@ async function promptHubIpcErrorMessage(error: unknown, fallback: string): Promi
 
 export function setupIPC(): void {
   setupEndpointIPC();
+  ipcMain.handle("cli:manage", async (event, agent: string, action: string) => {
+    if (event.senderFrame !== event.sender.mainFrame) throw new Error("Invalid frame");
+    switch (action) {
+      case "status": break;
+      case "repair": repairCli(); break;
+      case "install": managePromptmanSkill(agent, true); break;
+      case "revoke": setCliWriteAccess(false); break;
+      case "grant": {
+        const result = await dialog.showMessageBox({
+          type: "warning",
+          message: "允许本机所有 CLI 客户端写入 15 分钟？ / Allow all local CLI clients to write for 15 minutes?",
+          detail: "包括修改、删除、回滚和调用 AI 服务。 / Includes edits, deletion, rollback and AI requests.",
+          buttons: ["取消 / Cancel", "允许 / Allow"], defaultId: 0, cancelId: 0,
+        });
+        if (result.response === 1) setCliWriteAccess(true);
+        break;
+      }
+      default: throw new Error("Unknown CLI action");
+    }
+    return cliStatus(agent);
+  });
   registerAgentInstructionIPC();
   // 窗口控制 IPC
   ipcMain.on("window:minimize", (event) => {

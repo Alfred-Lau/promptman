@@ -152,6 +152,10 @@ Or download from [GitHub Releases](https://github.com/Alfred-Lau/promptman-commu
 
 ---
 
+## Connect a local agent
+
+Open **Agent → select an agent → CLI** to check Node.js 20+, repair the launcher and install the PromptMan Skill. Start a new session and ask the agent to find code review prompts. CLI clients are read-only by default and share a temporary 15-minute write grant. [Commands and permissions](cli/README.md)
+
 ## ☁️ Cloud sync (open-source build)
 
 - Email sign-in and sync default to https://prompt.solokit.run. Sign in again after switching servers or upgrading from a version with unbound tokens.

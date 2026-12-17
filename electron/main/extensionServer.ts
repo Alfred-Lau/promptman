@@ -5,6 +5,7 @@
 import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { randomUUID } from 'crypto'
 import { app } from 'electron'
+import { cliWriteUntil } from './cliAccess'
 import { isValidBearerToken } from './cliAuth'
 import {
   getCurrentPrompts,
@@ -437,7 +438,7 @@ async function handleDeleteSkillGroup(skillId: string): Promise<{ success: true 
   }
 }
 
-async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // CORS 头按请求计算:仅回显 chrome-extension:// 来源,其余不返回 ACAO
   const headers = corsHeadersFor(req)
 
@@ -457,9 +458,17 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
   const origin = req.headers.origin
   const isExtensionOrigin = typeof origin === 'string' && origin.startsWith('chrome-extension://')
   const isExtensionRequestWithoutOrigin = origin === undefined && req.headers['x-promptman-extension'] === '1'
-  if (pathname !== '/api/health' && !isExtensionOrigin && !isExtensionRequestWithoutOrigin && !isValidBearerToken(req.headers.authorization)) {
-    sendJson(res, headers, 401, { ok: false, error: 'Unauthorized' })
-    return
+  // An explicit Authorization header always takes precedence over extension markers.
+  const extension = req.headers.authorization === undefined && (isExtensionOrigin || isExtensionRequestWithoutOrigin)
+  if (pathname !== '/api/health' && !extension) {
+    if (!isValidBearerToken(req.headers.authorization)) {
+      sendJson(res, headers, 401, { ok: false, error: 'Unauthorized' })
+      return
+    }
+    if (req.method !== 'GET' && !cliWriteUntil()) {
+      sendError(res, headers, 403, 'CLI 只读，请在 PromptMan 的 Agent → CLI 中临时开启写入')
+      return
+    }
   }
 
   try {
@@ -689,6 +698,10 @@ export const EXTENSION_SERVER_DEFAULT_PORT = DEFAULT_PORT
 /**
  * 获取扩展 API 信息（供设置页展示或复制给插件配置）
  */
+export function isExtensionServerListening(): boolean {
+  return server?.listening === true
+}
+
 export function getExtensionServerInfo(): { port: number; baseUrl: string } {
   return {
     port: DEFAULT_PORT,

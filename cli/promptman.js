@@ -144,6 +144,10 @@ function apiRequest(pathname, query, opts) {
         if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
       }
     }
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.username || url.password) {
+      resolve({ status: 400, text: 'PROMPTMAN_API_URL 必须指向本机回环地址' });
+      return;
+    }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       resolve({ status: 0, text: '', netError: new Error(`不支持的协议: ${url.protocol}(仅支持 http/https)`) });
       return;
@@ -154,7 +158,7 @@ function apiRequest(pathname, query, opts) {
       headers['Content-Type'] = 'application/json';
       headers['Content-Length'] = payload.length;
     }
-    const token = readCliToken();
+    const token = pathname === '/api/health' ? null : readCliToken();
     if (token) headers.Authorization = `Bearer ${token}`;
 
     const req = mod.request(
@@ -182,6 +186,11 @@ async function requestWithRecovery(cfg, pathname, query, opts) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const r = await apiRequest(pathname, query, opts);
     if (r.netError) {
+      // A timeout can occur after a mutation has already committed.
+      if (opts?.method && opts.method !== 'GET' && r.netError.code !== 'ECONNREFUSED') {
+        err('写入结果未知，请先查询记录再重试');
+        return null;
+      }
       if (attempt === 0 && (await recoverApp(cfg))) continue;
       return null;
     }
@@ -473,12 +482,53 @@ async function cmdRollback(cfg, apiRoot) {
   return 0;
 }
 
+async function cmdMutation(cfg, root) {
+  const create = cfg.sub === 'create';
+  const remove = cfg.sub === 'delete';
+  const id = cfg.args[0];
+  const validTarget = cfg.args.length === 1 && /^[a-zA-Z0-9_-]+$/.test(id);
+  if (create ? cfg.args.length !== 0 : !validTarget) {
+    throw new UsageError(create ? 'create 不接受位置参数' : '请指定单条记录 ID');
+  }
+  if (cfg.library !== null) throw new UsageError('--library 仅支持 list');
+  if (cfg.title !== null && !cfg.title.trim()) throw new UsageError('标题不能为空');
+  const body = {};
+  if (remove) {
+    if (!cfg.yes) throw new UsageError('删除单条记录需要 --yes 确认');
+  } else {
+    const skill = cfg.group === 'skills';
+    if (cfg.title !== null) body[skill ? 'name' : 'title'] = cfg.title.trim();
+    if (cfg.content !== null && cfg.contentFile !== null) throw new UsageError('只能指定一个内容来源');
+    if (cfg.content !== null || cfg.contentFile !== null) {
+      const content = await resolvePolishContent(cfg);
+      if (!content.trim()) throw new UsageError('内容不能为空');
+      body[skill ? 'template' : 'content'] = content;
+    }
+    if (cfg.description !== null) body.description = cfg.description;
+    if (cfg.category !== null) body.category = cfg.category;
+    if (cfg.tags.length) body.tags = cfg.tags;
+    if (create && (!cfg.title?.trim() || !(body.template || body.content))) {
+      throw new UsageError('create 需要 --title 和 --content 或 --content-file');
+    }
+    if (!Object.keys(body).length) throw new UsageError('请指定要更新的字段');
+  }
+  const r = await requestWithRecovery(cfg, create ? root : root + '/' + id, null, {
+    method: create ? 'POST' : remove ? 'DELETE' : 'PATCH',
+    body: remove ? undefined : body,
+  });
+  if (!r) return 3;
+  const code = checkStatus(r);
+  if (!code) emit(r.text);
+  return code;
+}
+
 async function cmdEntity(cfg) {
   const { group, sub, args } = cfg;
   const isPrompts = group === 'prompts';
   const apiRoot = isPrompts ? '/api/prompts' : '/api/skills';
 
   if (!ensureToken()) return 4;
+  if (['create', 'update', 'delete'].includes(sub)) return cmdMutation(cfg, apiRoot);
   if (sub === 'use') return cmdUse(cfg, apiRoot);
   if (sub === 'rollback') return cmdRollback(cfg, apiRoot);
 
@@ -616,6 +666,10 @@ const USAGE = `promptman ${CLI_VERSION} —— PromptMan 桌面版 CLI
   promptman prompts use <id> [--json]
   promptman prompts rollback <id> --to <version> [--json]
   promptman skills list|get|search|versions|rollback ...   (与 prompts 同构)
+  promptman prompts|skills create --title T --content TEXT [--json]
+  promptman prompts|skills update <id> [--title T] [--content-file FILE] [--tags a,b]
+  promptman prompts|skills delete <id> --yes
+  写入和 AI 润色需先在桌面端 Agent → CLI 临时授权。
   promptman ai polish --content "文本" [--title T] [--description D] [--tags a,b] [--category C] [--json]
 
 选项:
@@ -666,6 +720,10 @@ function parseArgs(argv) {
     };
 
     switch (name) {
+      case '--yes':
+        if (inline !== null) throw new UsageError('请单独使用 --yes 确认删除');
+        cfg.yes = true;
+        break;
       case '--json':
         cfg.json = true;
         break;

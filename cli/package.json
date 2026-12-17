@@ -1,6 +1,6 @@
 {
   "name": "promptman-cli",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "CLI for PromptMan — local prompt library and verified Agent Skill / Plugin installation.",
   "bin": {
     "promptman": "promptman.js"
