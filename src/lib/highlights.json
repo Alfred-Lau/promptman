@@ -1,13 +1,13 @@
 {
-  "version": "0.2.3",
+  "version": "0.2.4",
   "zh": [
-    ["技能库换新", "点击技能即可展开详情，用 ↑ / ↓ 切换、Esc 关闭；筛选面板能按「已安装的 Agent」和「用过这个版本的 Agent」分别查看。"],
-    ["安装与使用分开统计", "安装状态按分发记录和 Agent 目录核对，使用次数由本机客户端在真正调用技能后上报，两者互不混淆。"],
-    ["更新说明左对齐", "升级后的更新亮点改为左对齐排版，长句更好读。"]
+    ["扫描合并到一个入口", "「扫描」页一次导入本机 Prompt 和技能，并检查 Agent 目录、规则、配置文件和 MCP；开启启动扫描后会在启动时自动执行。"],
+    ["可以登记自己的 Agent", "Agent 列表支持手动导入、编辑和移除自定义 Agent，指定名称和配置目录后，同样参与扫描与安装。"],
+    ["通过官网登录", "登录改为在系统浏览器授权 prompt.solokit.run，授权后同步云端数据；本地功能不登录也能继续用。"]
   ],
   "en": [
-    ["A refreshed skill library", "Click a skill to open its details, move between skills with ↑ / ↓ and close with Esc. Filters let you pick installed agents and agents that used this version separately."],
-    ["Usage tracked apart from installs", "Install status is checked against distribution records and agent folders, while usage is reported by local clients only after a skill is actually applied."],
-    ["Update notes, left aligned", "The post-upgrade highlights are now left aligned so longer sentences read more comfortably."]
+    ["One place to scan", "The Scan page imports local prompts and skills in one go and checks agent folders, rules, configuration and MCP. Turn on startup scanning to run it automatically."],
+    ["Register your own agents", "Import, edit and remove custom agents by name and config folder. Once registered they take part in scanning and installation like built-in ones."],
+    ["Sign in through the website", "Signing in now authorizes your prompt.solokit.run browser session to sync cloud data. Local features keep working without an account."]
   ]
 }
