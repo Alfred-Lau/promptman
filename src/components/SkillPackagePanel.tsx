@@ -86,6 +86,7 @@ export default function SkillPackagePanel({
       if (!result) return // 用户取消
 
       setTree(result.fileTree)
+      window.dispatchEvent(new Event('promptman:skill-package-changed'))
       setExpanded(
         new Set(result.fileTree.filter((n) => n.isDir && !n.path.includes('/')).map((n) => n.path)),
       )
@@ -145,6 +146,7 @@ export default function SkillPackagePanel({
       setBusy(true)
       await agentSkillAPI.clearPackage(skillId)
       setTree([])
+      window.dispatchEvent(new Event('promptman:skill-package-changed'))
       setExpanded(new Set())
       setSelectedPath(null)
       setPreview(null)

@@ -193,19 +193,20 @@ export default function CliPanel({
           <article>
             <header>
               <strong>{name} · PromptMan Skill</strong>
-              {info.skill.status === "missing" && (
+              {(info.skill.status === "missing" || info.skill.status === "outdated") && (
                 <button
                   className="primary"
                   disabled={busy}
                   onClick={() => run("install")}
                 >
-                  {zh ? "安装 Skill" : "Install Skill"}
+                  {info.skill.status === "outdated" ? (zh ? "更新 Skill" : "Update Skill") : (zh ? "安装 Skill" : "Install Skill")}
                 </button>
               )}
             </header>
             <p>
               {
                 {
+                  outdated: zh ? "更新后，Agent 可在写入授权期间上报技能使用记录。" : "Update to allow skill usage reports during write grants.",
                   missing: zh
                     ? "安装后可请 Agent 搜索本机提示词、读取技能和查看历史版本。"
                     : "Teach this agent to search prompts, read skills and view versions.",

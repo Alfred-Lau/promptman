@@ -411,14 +411,12 @@ function filterList(body, cfg) {
 
 async function cmdUse(cfg, apiRoot) {
   const { group, args } = cfg;
-  if (group === 'skills') {
-    err('skills use:桌面版后端暂未提供 skills 使用计数接口(当前仅 /api/prompts/:id/use),该能力待后端扩展');
-    return 1;
-  }
+  if (group === 'skills' && !cfg.agent) throw new UsageError('skills use <id> --agent <agent-id>');
   const id = (args[0] || '').trim();
-  if (!id) throw new UsageError(`用法: promptman ${group} use <id>`);
+  if (!id || args.length !== 1) throw new UsageError(`用法: promptman ${group} use <id>`);
 
   const r = await requestWithRecovery(cfg, `${apiRoot}/${encodeURIComponent(id)}/use`, null, {
+    body: group === 'skills' ? { agent: cfg.agent } : undefined,
     method: 'POST',
   });
   if (!r) return 3;
@@ -666,6 +664,7 @@ const USAGE = `promptman ${CLI_VERSION} —— PromptMan 桌面版 CLI
   promptman prompts use <id> [--json]
   promptman prompts rollback <id> --to <version> [--json]
   promptman skills list|get|search|versions|rollback ...   (与 prompts 同构)
+  promptman skills use <id> --agent <agent-id> [--json]  仅在实际使用后上报
   promptman prompts|skills create --title T --content TEXT [--json]
   promptman prompts|skills update <id> [--title T] [--content-file FILE] [--tags a,b]
   promptman prompts|skills delete <id> --yes
@@ -720,6 +719,9 @@ function parseArgs(argv) {
     };
 
     switch (name) {
+      case '--agent':
+        cfg.agent = takeValue();
+        break;
       case '--yes':
         if (inline !== null) throw new UsageError('请单独使用 --yes 确认删除');
         cfg.yes = true;

@@ -1,3 +1,4 @@
+import { skillActivity } from "./skillActivity";
 import { cliStatus, managePromptmanSkill } from "./cliManager";
 import { setCliWriteAccess } from "./cliAccess";
 import { repairCli } from "./cliAuth";
@@ -991,6 +992,7 @@ export function setupIPC(): void {
     }
   });
 
+  ipcMain.handle("skill:activity", () => skillActivity());
   ipcMain.handle('seekdb:agentSkill:incrementUses', async (_event, id: string) => {
     try {
       await incrementAgentSkillUses(id);

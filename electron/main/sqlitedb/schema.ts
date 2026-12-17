@@ -85,6 +85,13 @@ CREATE TABLE IF NOT EXISTS agent_skills (
   source_commit       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_agent_skills_skill_id ON agent_skills(skill_id);
+CREATE TABLE IF NOT EXISTS skill_agent_usage (
+  version_id TEXT NOT NULL REFERENCES agent_skills(id) ON DELETE CASCADE,
+  agent_id TEXT NOT NULL,
+  uses INTEGER NOT NULL,
+  last_used_at TEXT NOT NULL,
+  PRIMARY KEY(version_id, agent_id)
+);
 CREATE INDEX IF NOT EXISTS idx_agent_skills_current  ON agent_skills(skill_id, is_current_version);
 
 -- ==================== sub_agents 表 ====================

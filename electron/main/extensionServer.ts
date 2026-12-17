@@ -1,3 +1,4 @@
+import { reportSkillUse } from './skillActivity'
 /**
  * 为 Chrome 扩展提供本地 HTTP 接口服务
  * 仅监听 127.0.0.1：提示词与 Agent Skill 的增删改查（与 sqlitedb / IPC 同源逻辑）
@@ -581,6 +582,18 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
       const out = await handleDeleteSkill(skillIdForDelete)
       if (out.success) sendJson(res, headers, 200, { success: true })
       else sendError(res, headers, out.error === '技能不存在' ? 404 : 400, out.error)
+      return
+    }
+
+    const use = req.method === 'POST' && /^\/api\/skills\/([^/]+)\/use$/.exec(pathname)
+    if (use) {
+      // Browser extension markers do not establish an Agent identity.
+      if (extension) return sendError(res, headers, 401, 'CLI token required')
+      const body = await readJsonBody(req)
+      if (!cliWriteUntil()) return sendError(res, headers, 403, 'CLI read-only')
+      const status = reportSkillUse(decodeURIComponent(use[1]),body?.agent)
+      if (status === 200) sendJson(res,headers,200,{success:true})
+      else sendError(res,headers,status,status===404?'Skill not found':'Unknown agent')
       return
     }
 

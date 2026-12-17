@@ -5,7 +5,7 @@ import { FileText, Plus, ArrowLeft, History, Sparkles, GitBranch, Settings as Se
 import PromptList from "@/components/PromptList";
 import PromptForm from "@/components/PromptForm";
 import PromptVersionList from "@/components/PromptVersionList";
-import AgentSkillList from "@/components/AgentSkillList";
+import SkillLibrary from "@/components/SkillLibrary";
 import AgentSkillForm from "@/components/AgentSkillForm";
 import SkillPackagePanel from "@/components/SkillPackagePanel";
 import SkillInstallDialog from "@/components/SkillInstallDialog";
@@ -99,9 +99,9 @@ export default function Home() {
   const [promptGroupId, setPromptGroupId] = useState<string | null>(null);
   const [skillGroupId, setSkillGroupId] = useState<string | null>(null);
   const [promptCount, setPromptCount] = useState(0);
-  const [skillCount, setSkillCount] = useState(0);
+  const [showSkillFiles, setShowSkillFiles] = useState(false);
   const handlePromptCount = useCallback((count: number) => setPromptCount(count), []);
-  const handleSkillCount = useCallback((count: number) => setSkillCount(count), []);
+
   const [listPanelCollapsed, setListPanelCollapsed] = useState(false);
   // email-layout 级别的通栏搜索（仅 Prompts / Skills 双栏视图使用）
   const [promptsSearch, setPromptsSearch] = useState("");
@@ -614,6 +614,8 @@ export default function Home() {
         setViewMode("prompts");
       } else if (type === "skill") {
         setActiveTab("skills");
+        setShowSkillFiles(false);
+        setSkillGroupId(null);
         setSelectedSkillId(id);
         setViewMode("skills");
       }
@@ -759,26 +761,27 @@ export default function Home() {
 
   const handleCreateSkill = () => {
     setActiveTab("skills");
+    setShowSkillFiles(false);
+    setSkillGroupId(null);
     setSelectedSkillId(null);
     setSelectedVersionSkillId(null);
     setSelectedSkillVersionId(null);
     setViewMode("skill-create");
   };
 
-  const handleSelectSkill = (skillId: string) => {
+  const handleSelectSkill = (id: string) => {
     setActiveTab("skills");
-    setSelectedSkillId(skillId);
-    if (viewMode === "skills" || viewMode === "skill-edit") {
-      return;
-    }
-    if (viewMode === "skill-create") {
-      setViewMode("skills");
-      return;
-    }
+    setShowSkillFiles(false);
+    if (id !== selectedSkillId) setSkillGroupId(null);
+    setSelectedVersionSkillId(null);
+    setSelectedSkillVersionId(null);
+    setSelectedSkillId(id);
     setViewMode("skills");
   };
 
   const handleEditSkill = (skillId: string) => {
+    setShowSkillFiles(false);
+    setSelectedVersionSkillId(null);
     setActiveTab("skills");
     setSelectedSkillId(skillId);
     setViewMode("skill-edit");
@@ -800,11 +803,10 @@ export default function Home() {
 
   const handleSkillFormSuccess = () => {
     setListRefreshKey((k) => k + 1);
-    if (selectedSkillId) {
-        setViewMode("skills");
-    } else {
-        setViewMode("skills");
-    }
+    if (selectedSkillVersionId) setSelectedSkillId(null);
+    setSelectedVersionSkillId(null);
+    setSelectedSkillVersionId(null);
+    setViewMode("skills");
   };
 
   const handleSkillFormCancel = () => {
@@ -818,6 +820,8 @@ export default function Home() {
 
   const handleBackToSkillList = () => {
     setViewMode("skills");
+    setShowSkillFiles(false);
+    setSkillGroupId(null);
     setSelectedSkillId(null);
     setSelectedVersionSkillId(null);
     setSelectedSkillVersionId(null);
@@ -839,8 +843,7 @@ export default function Home() {
         setSelectedPromptId(null);
         break;
       case "skills":
-        setViewMode("skills");
-        setSelectedSkillId(null);
+        handleBackToSkillList();
         break;
       case "agents":
         setViewMode("agents");
@@ -1024,7 +1027,7 @@ export default function Home() {
         </div>
       </nav>
 
-      {(promptWorkspace || skillWorkspace || discoverWorkspace || agentWorkspace) && (
+      {(promptWorkspace || discoverWorkspace || agentWorkspace) && (
         <aside
           className={`section-column${listPanelCollapsed ? " list-panel-collapsed" : ""}`}
           style={!listPanelCollapsed ? { width: listPanelWidth, minWidth: listPanelWidth, maxWidth: listPanelWidth } : undefined}
@@ -1125,114 +1128,6 @@ export default function Home() {
                     searchValue={promptsSearch}
                     onSearchValueChange={setPromptsSearch}
                     onCountChange={handlePromptCount}
-                  />
-                )}
-              </div>
-            </>
-          )}
-          {skillWorkspace && (
-            <>
-              <div className="section-head">
-                <div className="section-title">
-                  <h2>{t.tabs.skills}</h2>
-                  <span className="section-count">{t.pageViews.itemCount(skillCount)}</span>
-                </div>
-                <div className="section-actions">
-                  <button
-                    type="button"
-                    className="section-action ghost"
-                    onClick={() => setRemoteInstallOpen(true)}
-                    title={t.skillRemote.openButton}
-                  >
-                    <DownloadCloud size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="section-action ghost"
-                    title={t.generate.btnGenerate}
-                    aria-label={t.generate.btnGenerate}
-                    onClick={() => openGenerate("skill")}
-                  >
-                    <Wand2 size={14} />
-                  </button>
-                  <button type="button" className="section-action" onClick={handleCreateSkill}>
-                    <Plus size={14} />
-                    <span>{t.newSkill}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="section-search">
-                <div className="email-topbar-search">
-                  <Search size={16} className="email-topbar-search-icon" aria-hidden />
-                  <input
-                    ref={skillsSearchInputRef}
-                    type="text"
-                    className="email-topbar-input"
-                    placeholder={t.market.searchPlaceholder(t.tabs.skills)}
-                    value={skillsSearch}
-                    onChange={(e) => setSkillsSearch(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") {
-                        setSkillsSearch("");
-                        (e.target as HTMLInputElement).blur();
-                      } else if (e.key === "ArrowDown") {
-                        e.preventDefault();
-                        const el = document.querySelector(".section-column .sidebar-list") as HTMLElement | null;
-                        el?.focus();
-                      }
-                    }}
-                  />
-                  {skillsSearch ? (
-                    <button
-                      type="button"
-                      className="email-topbar-clear"
-                      aria-label="clear"
-                      onClick={() => {
-                        setSkillsSearch("");
-                        skillsSearchInputRef.current?.focus();
-                      }}
-                    >
-                      <X size={14} />
-                    </button>
-                  ) : (
-                    <span className="email-topbar-kbd"><kbd className="skbd">⌘F</kbd></span>
-                  )}
-                </div>
-              </div>
-              <div className="section-filters">
-                <LibrarySidebar
-                  variant="filter"
-                  selectedLibraryId={selectedLibraryId}
-                  onSelectLibrary={handleLibrarySelect}
-                  tags={tagList}
-                  selectedTagIds={selectedTagIds}
-                  onToggleTag={handleTagToggle}
-                  onClearTagFilter={() => setSelectedTagIds([])}
-                  onTagsChanged={loadTags}
-                  currentUser={currentUser}
-                  promptHubCloudLinked={promptHubCloudLinked}
-                />
-              </div>
-              <div className="section-list">
-                {!listPanelCollapsed && (
-                  <AgentSkillList
-                    key={`skills-email-${listRefreshKey}`}
-                    variant="sidebar"
-                    listTitle={t.tabs.skills}
-                    selectedId={selectedSkillId}
-                    onSelectSkill={handleSelectSkill}
-                    onEditSkill={handleEditSkill}
-                    onViewVersions={handleViewSkillVersions}
-                    onDeleteSkill={handleSkillDeletedFromList}
-                    libraryId={selectedLibraryId}
-                    tagIds={selectedTagIds}
-                    libraries={libraries}
-                    onLibraryChanged={loadLibraries}
-                    autoSelectFirst={viewMode === "skills"}
-                    hideHeader
-                    searchValue={skillsSearch}
-                    onSearchValueChange={setSkillsSearch}
-                    onCountChange={handleSkillCount}
                   />
                 )}
               </div>
@@ -1357,6 +1252,8 @@ export default function Home() {
                 }}
                 onOpenSkill={(skillId) => {
                   setActiveTab("skills");
+                  setShowSkillFiles(false);
+                  setSkillGroupId(null);
                   setSelectedSkillId(skillId);
                   setViewMode("skills");
                 }}
@@ -1440,15 +1337,46 @@ export default function Home() {
 
           {/* Agent Skills Views */}
           {skillWorkspace && (
+            <>
+            <SkillLibrary
+              selectedId={selectedSkillId} refreshKey={listRefreshKey}
+              editing={viewMode==="skill-create" || viewMode==="skill-edit"}
+              blocked={remoteInstallOpen}
+              query={skillsSearch} setQuery={setSkillsSearch} searchRef={skillsSearchInputRef}
+              libraryId={selectedLibraryId} libraries={libraries} tagIds={selectedTagIds}
+              onMove={loadLibraries}
+              onSelect={handleSelectSkill} onClose={handleBackToSkillList}
+              onDelete={handleSkillDeletedFromList}
+              onReset={()=>{setSelectedLibraryId(null);setSelectedTagIds([])}}
+              filters={<LibrarySidebar
+                  variant="filter"
+                  selectedLibraryId={selectedLibraryId}
+                  onSelectLibrary={handleLibrarySelect}
+                  tags={tagList}
+                  selectedTagIds={selectedTagIds}
+                  onToggleTag={handleTagToggle}
+                  onClearTagFilter={() => setSelectedTagIds([])}
+                  onTagsChanged={loadTags}
+                  currentUser={currentUser}
+                  promptHubCloudLinked={promptHubCloudLinked}
+                />}
+              onImport={()=>setRemoteInstallOpen(true)}
+              onCreate={handleCreateSkill} onGenerate={()=>openGenerate("skill")}
+            >
             <div className="detail-shell">
               {(viewMode === "skills" || viewMode === "skill-view" || viewMode === "skill-versions") && selectedSkillId && (
                 <div className="detail-tabs">
                   <button
                     type="button"
-                    className={`detail-tab${viewMode === "skill-versions" ? "" : " active"}`}
-                    onClick={() => setViewMode("skills")}
+                    className={`detail-tab${viewMode === "skill-versions" || showSkillFiles ? "" : " active"}`}
+                    onClick={() => {setShowSkillFiles(false);setViewMode("skills")}}
                   >
                     {t.pageViews.detailContent}
+                  </button>
+                  <button type="button" disabled={!skillGroupId}
+                    className={`detail-tab${showSkillFiles && viewMode !== "skill-versions"?" active":""}`}
+                    onClick={()=>{setShowSkillFiles(true);setViewMode("skills")}}>
+                    {locale==="zh"?"文件":"Files"}
                   </button>
                   <button
                     type="button"
@@ -1463,11 +1391,12 @@ export default function Home() {
                   </button>
                 </div>
               )}
-              <div className="detail-body">
+              <div key={selectedSkillId+viewMode+showSkillFiles} className="detail-body">
                 {viewMode === "skill-versions" && selectedVersionSkillId ? (
                   <SkillVersionPane
                     skillId={selectedVersionSkillId}
                     onSelectVersion={(versionId) => {
+                      setShowSkillFiles(false);
                       setSelectedSkillId(versionId);
                       setViewMode("skills");
                     }}
@@ -1487,6 +1416,8 @@ export default function Home() {
                       onCancel={handleSkillFormCancel}
                     />
                   </div>
+                ) : showSkillFiles && skillGroupId ? (
+                  <div style={{padding:20}}><SkillPackagePanel skillId={skillGroupId}/></div>
                 ) : selectedSkillId ? (
                   <AgentSkillView
                     skillId={selectedSkillId}
@@ -1506,6 +1437,8 @@ export default function Home() {
                   </div>
                 )}
               </div>
+            </div>
+            </SkillLibrary>
               <RemoteSkillInstallPanel
                 open={remoteInstallOpen}
                 onClose={() => setRemoteInstallOpen(false)}
@@ -1515,7 +1448,7 @@ export default function Home() {
                   setRemoteInstallOpen(false);
                 }}
               />
-            </div>
+            </>
           )}
 
           {/* Discover View */}
@@ -2770,13 +2703,16 @@ function AgentSkillView({
       const { agentSkillAPI } = await import("@/lib/seekdb/api");
       const data = await agentSkillAPI.get(skillId);
       setSkill(data);
-      if (data?.skillId) onGroupId?.(data.skillId);
     } catch (err) {
       setError(err instanceof Error ? err.message : pv.errorLoad);
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (skill?.skillId) onGroupId?.(skill.skillId);
+  }, [skill, onGroupId]);
 
   const openInstallModal = async () => {
     if (!skill) return;
@@ -2919,7 +2855,7 @@ function AgentSkillView({
           <h1>{skill.name}</h1>
           <div className="skill-badges">
             {skill.isCurrentVersion && (
-              <span className="badge current">Current</span>
+              <span className="badge current">{locale==="zh"?"当前":"Current"}</span>
             )}
             <span className="badge version">v{skill.version}</span>
             {(skill.fileCount ?? 0) > 0 && (
@@ -2942,7 +2878,7 @@ function AgentSkillView({
             </button>
           )}
           <button onClick={openInstallModal} className="btn btn-export" disabled={installing} title={pv.installSkill}>
-            <Package size={16} /> {installing ? pv.installingSkill : locale === 'zh' ? '安装到 Agents' : 'Install to Agents'}
+            <Package size={16} /> {installing ? pv.installingSkill : locale === 'zh' ? '安装到 Agent' : 'Install to Agents'}
           </button>
           <button
             onClick={() => {
@@ -2986,7 +2922,7 @@ function AgentSkillView({
         <div className="detail-section meta">
           {skill.description && (
             <div className="meta-item">
-              <span className="label">Description</span>
+              <span className="label">{locale==="zh"?"描述":"Description"}</span>
               <p>{skill.description}</p>
             </div>
           )}
@@ -3007,7 +2943,7 @@ function AgentSkillView({
             
             {skill.tags && skill.tags.length > 0 && (
               <div className="meta-item">
-                <span className="label">Tags</span>
+                <span className="label">{locale==="zh"?"标签":"Tags"}</span>
                 <div className="tags">
                   {skill.tags.map((tag, i) => (
                     <span key={i} className="tag">
@@ -3040,14 +2976,6 @@ function AgentSkillView({
           </div>
         </div>
 
-        {/* 多文件技能包：文件树 + 文本预览（无包时面板内提供导入入口） */}
-        <div className="detail-section content">
-          <div className="template-header">
-            <h3>{t.skillPackage.packageLabel}</h3>
-          </div>
-          <SkillPackagePanel skillId={skill.skillId} />
-        </div>
-
         {(skill.parameters || (skill.examples && skill.examples.length > 0)) && (
           <div className="detail-section additional">
             {skill.parameters && Object.keys(skill.parameters).length > 0 && (
@@ -3075,13 +3003,15 @@ function AgentSkillView({
 
       <style jsx>{`
         .skill-view {
-          padding: 2rem 2.5rem 3rem;
+          overflow-wrap:anywhere;
+          padding: 20px 22px 32px;
           animation: fadeIn 0.25s ease;
           width: 100%;
           box-sizing: border-box;
         }
 
         .skill-header {
+          flex-direction:column;
           display: flex;
           justify-content: space-between;
           align-items: flex-start;
@@ -3128,6 +3058,7 @@ function AgentSkillView({
         }
         
         .header-actions {
+          max-width:100%;
           display: flex;
           gap: 0.5rem;
           align-items: center;
@@ -3243,6 +3174,8 @@ function AgentSkillView({
         }
 
         .template-header {
+          flex-wrap:wrap;
+          gap:6px;
           display: flex;
           justify-content: space-between;
           align-items: center;

@@ -2118,7 +2118,7 @@ export default function Settings({
 
                 {/* 有可用更新 */}
                 {updateStatus === "available" && (
-                  <div className="update-status-content">
+                  <div className="update-status-content with-notes">
                     <div className="update-status-icon available">
                       <Download size={28} />
                     </div>
@@ -2161,7 +2161,7 @@ export default function Settings({
 
                 {/* 下载完成 */}
                 {updateStatus === "downloaded" && (
-                  <div className="update-status-content">
+                  <div className="update-status-content with-notes">
                     <div className="update-status-icon downloaded">
                       <Check size={28} />
                     </div>
@@ -2856,6 +2856,18 @@ export default function Settings({
           line-height: 1.5;
           margin-bottom: 0.5rem;
         }
+
+        .update-status-content.with-notes {
+          text-align: left;
+          align-items: stretch;
+        }
+        .with-notes > p, .with-notes .update-release-notes { max-width: none; }
+        .with-notes > button { align-self: center; }
+        .with-notes :global(.release-notes-content) {
+          text-align: left;
+          overflow-wrap: anywhere;
+        }
+        .with-notes :global(li) { list-style-position: outside; }
 
         .update-status-icon {
           width: 60px;

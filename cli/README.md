@@ -81,7 +81,7 @@ Environment variable `PROMPTMAN_API_URL` overrides the loopback API address (def
 
 - `prompts rollback` / `skills rollback` work with any desktop version that exposes version history + `PATCH` (all recent builds).
 - `prompts use` and `ai polish` rely on newer desktop endpoints (`POST /api/prompts/:id/use`, `POST /api/ai/polish`). On older builds the CLI exits with code 1 and reports `405 Method Not Allowed` — update the desktop app to use them.
-- `skills use` is not available yet: the desktop API currently only records usage for prompts.
+- After applying a skill, report it once with `promptman skills use <record-id> --agent codex --json` during a write grant. Use the version record ID from the library, not the group ID. Agent IDs are self-reported. Reading or installing a skill never attributes a use.
 - `--tag` / `--library` filtering is done client-side over the first 500 records (`--limit` controls how many are shown).
 - `ai polish` needs an AI API key configured in PromptMan settings; otherwise it exits 1 with `AI_API_KEY_MISSING`.
 

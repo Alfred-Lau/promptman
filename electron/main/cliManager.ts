@@ -35,6 +35,7 @@ Do not bypass permissions or retry a write if its result is uncertain.
 export function managePromptmanSkill(id: string, install = false) {
   const agent = getInstallableAgent(id)
   if (!agent) throw new Error('Unknown agent')
+  const instructions = skill + `\nWith permission and an active CLI write grant, report a completed skill use once via promptman skills use RECORD_ID --agent ${id} --json. Never report reads, searches or installations.\n`
   const folder = join(agent.skillsPath, 'promptman')
   const path = join(folder, 'SKILL.md')
   let current = homedir()
@@ -47,13 +48,20 @@ export function managePromptmanSkill(id: string, install = false) {
       if (!agent.installed) return { path, status: 'unavailable' } as const
       if (!install) return { path, status: 'missing' } as const
       mkdirSync(current)
-      if (current === folder) writeFileSync(path, skill, { flag: 'wx' })
+      if (current === folder) writeFileSync(path, instructions, { flag: 'wx' })
     }
   }
   const file = lstatSync(path, { throwIfNoEntry: false })
-  const matches =
-    file?.isFile() && file.size === Buffer.byteLength(skill) && readFileSync(path, 'utf8') === skill
-  return { path, status: matches ? 'installed' : 'conflict' } as const
+  if (!file?.isFile() || file.nlink !== 1 || file.size > Buffer.byteLength(instructions)) {
+    return {path, status:'conflict'} as const
+  }
+  const contents = readFileSync(path, 'utf8')
+  if (contents === skill) {
+    if (!install) return {path, status:'outdated'} as const
+    // Only a byte-for-byte match with the previous bundled version is upgradable.
+    writeFileSync(path, instructions)
+  } else if (contents !== instructions) return {path, status:'conflict'} as const
+  return {path, status:'installed'} as const
 }
 
 export async function cliStatus(agent: string) {

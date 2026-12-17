@@ -86,6 +86,12 @@ test('bundled CLI and desktop API', async (t) => {
       assert.equal(status, 'installed')
       assert.match(readFileSync(path, 'utf8'), /promptman prompts search/)
       assert.equal(managePromptmanSkill(agent, true).status, 'installed')
+      const bundled = readFileSync(path,'utf8')
+      assert.ok(bundled.includes('skills use RECORD_ID --agent '+agent))
+      writeFileSync(path, bundled.split('\nWith permission and an active CLI write grant')[0])
+      assert.equal(managePromptmanSkill(agent).status,'outdated')
+      assert.equal(managePromptmanSkill(agent,true).status,'installed')
+      assert.equal(readFileSync(path,'utf8'),bundled)
       writeFileSync(path, 'custom')
       assert.equal(managePromptmanSkill(agent, true).status, 'conflict')
       assert.equal(readFileSync(path, 'utf8'), 'custom')
@@ -112,6 +118,89 @@ test('bundled CLI and desktop API', async (t) => {
     )
     await assert.rejects(cli('ai', 'polish', '--content', 'test'), /403/)
   })
+  await t.test(
+    'skill installations, version-specific usage and uninstalls are independent',
+    async () => {
+      const { skillActivity } = require('../electron/main/skillActivity')
+      setCliWriteAccess(true)
+      const { id, skillId } = await cli(
+        'skills',
+        'create',
+        '--title',
+        'sample',
+        '--content',
+        'instructions',
+      )
+      const dir = join(root, '.claude', 'skills', 'sample')
+      mkdirSync(dir, { recursive: true })
+      const file = join(dir, 'SKILL.md')
+      writeFileSync(file, 'instructions')
+      const sql = db.getDB()
+      sql
+        .prepare(
+          `INSERT INTO agent_distribution
+      (id,agent_id,skill_id,folder_name,skill_dir,status,installed_at,updated_at)
+      VALUES('test-dist','claude',?,'sample',?,'applied','now','now')`,
+        )
+        .run(skillId, dir)
+      sql.prepare('UPDATE agent_skills SET uses=8 WHERE id=?').run(id)
+      await cli('skills', 'get', id)
+      const initial = await skillActivity()
+      assert.deepEqual(initial.installed, [{ agent: 'claude', skill: skillId }])
+      assert.deepEqual(initial.usage, [])
+      sql.prepare("UPDATE agent_distribution SET status='removed' WHERE id='test-dist'").run()
+      assert.deepEqual((await skillActivity()).installed, [])
+      // Only the exact scanned SKILL.md under a known agent root counts.
+      sql.prepare('UPDATE agent_skills SET source_path=? WHERE id=?').run(file, id)
+      assert.deepEqual((await skillActivity()).installed, initial.installed)
+      sql.prepare("UPDATE agent_distribution SET status='applied' WHERE id='test-dist'").run()
+      assert.deepEqual((await skillActivity()).installed, initial.installed)
+      assert.deepEqual((await skillActivity()).usage, [])
+      const report = (agent: string) => cli('skills', 'use', id, '--agent', agent)
+      await assert.rejects(report('fake'), /400/)
+      await assert.rejects(cli('skills', 'use', 'missing', '--agent', 'codex'), /404/)
+      assert.equal(
+        (
+          await fetch(base + '/api/skills/' + id + '/use', {
+            method: 'POST',
+            headers: { 'x-promptman-extension': '1' },
+            body: '{"agent":"codex"}',
+          })
+        ).status,
+        401,
+      )
+      setCliWriteAccess(false)
+      await assert.rejects(report('codex'), /403/)
+      setCliWriteAccess(true)
+      await report('codex')
+      await report('codex')
+      const active = await skillActivity()
+      assert.equal(active.usage.length, 1)
+      assert.equal(active.usage[0].id, id)
+      assert.equal(active.usage[0].agent, 'codex')
+      assert.equal(active.usage[0].uses, 2)
+      assert.equal((await cli('skills', 'get', id)).data.uses, 10)
+      assert.deepEqual(active.installed, initial.installed)
+      await report('claude')
+      rmSync(file)
+      const removed = await skillActivity()
+      assert.deepEqual(removed.installed, [])
+      assert.equal(removed.usage.length, 2)
+      sql
+        .prepare(
+          `INSERT INTO agent_skills (id,skill_id,name,version,created_at,updated_at)
+      VALUES('new-version',?,'sample',2,'now','now')`,
+        )
+        .run(skillId)
+      assert.equal(
+        (await skillActivity()).usage.some((x: { id: string }) => x.id === 'new-version'),
+        false,
+      )
+      sql.prepare('DELETE FROM agent_skills WHERE skill_id=?').run(skillId)
+      assert.deepEqual((await skillActivity()).usage, [])
+      setCliWriteAccess(false)
+    },
+  )
   for (const kind of ['prompts', 'skills']) {
     await t.test(kind + ' CRUD through CLI, revocation and confirmation', async () => {
       const args = [kind, 'create', '--title', 'qa', '--content', 'first']
